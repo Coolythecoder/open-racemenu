@@ -21,6 +21,12 @@ include(source/swfsources.cmake)
 AS_GlobalAssemble_Finalize()
 add_custom_target(ActionScript ALL DEPENDS ${AS_TARGETS})
 
+# The backend supplies all runtime-specific DLLs, including the preview client.
+add_custom_target(package_ui
+    COMMAND "${CMAKE_COMMAND}" "-DBUILD_DIR=${CMAKE_CURRENT_BINARY_DIR}" "-DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}"
+        "-DVERSION=${PROJECT_VERSION}" -DUI_ONLY=ON -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/Package.cmake"
+    DEPENDS ActionScript VERBATIM)
+
 add_custom_target(native
     COMMAND "${CMAKE_COMMAND}" --preset Skyrim1_7_104
     COMMAND "${CMAKE_COMMAND}" --build --preset Skyrim1_7_104

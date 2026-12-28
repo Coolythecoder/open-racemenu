@@ -20,5 +20,10 @@ namespace openrm::hooks
 		bool registered{ false };
 	};
 
+#ifdef ORM_SKYRIM_VR
+	[[nodiscard]] bool Compatible();
+	[[nodiscard]] bool Install();
+#else
 	void Install();
+#endif
 }

@@ -148,7 +148,13 @@ namespace openrm::presets
 			unsigned                nodeTransforms = 0;
 			unsigned                unbound = 0;
 			if (skin) {
+#ifndef ORM_SKYRIM_VR
 				CriticalSectionLock lock(skin->lock);
+#else
+				// ActorCapture::Step holds the renderer lock. The VR layout
+				// has no second lock on the skin instance.
+				static_assert(sizeof(RE::NiSkinInstance) == 0x68);
+#endif
 				if (!skin->skinData || !skin->skinData->GetBoneCount() || skin->skinData->GetBoneCount() > 256) {
 					throw std::runtime_error("Preset skeleton unavailable");
 				}
