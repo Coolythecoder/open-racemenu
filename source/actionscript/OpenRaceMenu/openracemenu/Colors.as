@@ -34,6 +34,7 @@ class openracemenu.Colors
             var index=indices[type]==undefined?0:indices[type];indices[type]=index+1;
             var label=type==128?"Hair":type>=256?["Body","Hands","Feet","Face overlay"][type-256]:this.tintNames[type];
             var tint={name:label+(type==128?"":" "+(index+1)),type:type,index:index,color:Number(f[1]),texture:f[2],glow:f[3]==undefined?0:Number(f[3])};
+            if(type>=256&&f[4]!=undefined&&f[4]!="")tint.skinPath=f[4];
             if(group=="face"&&type!=128)tint.nativeIndex=nativeOrdinal++;
             // Preserve valid empty slots. Native ordinal counts only masks,
             // independently of whether/where the separate hair record occurs.
@@ -236,6 +237,7 @@ class openracemenu.Colors
         if(tint.type!=128)rows.push({name:"Enter texture path...",action:"path"});
         if(tint.type>=256)rows.push({name:"Glow color / intensity",tint:{color:tint.glow},action:"glow",controlScope:this,colorAction:"tintAction"});
         if(tint.type!=128)rows.push({name:"Clear opacity",action:"clear"});
+        if(tint.skinPath!=undefined)rows.push({name:"View base skin texture",action:"skin"});
         this.menu.leftList.show(tint.name,rows,this,"tintAction",1);
     }
     function openTintColor(d)
@@ -249,12 +251,32 @@ class openracemenu.Colors
         if(this.currentTint!=undefined)this.browseTextures();
     }
     // The registered textures in the part browser, with image previews.
-    function browseTextures(){this.menu.detailBrowser.openTextures(this.currentTint,this.textures[this.currentTint.type]);}
+    // Query a fresh snapshot only when opening the picker. Do not add native
+    // rows to the persistent quest arrays or change the game's slider order.
+    function textureChoices(type)
+    {
+        var known=this.textures[type];
+        var api=this.bridge.api.plugins.OpenRaceMenuPreviews;
+        if(typeof api.CatalogPaints!="function")return known;
+        var extra=api.CatalogPaints(type);
+        if(extra==undefined||extra.length==0)return known;
+        var result=known==undefined?[]:known.slice(0);var seen={};
+        for(var i=0;i<result.length;i++)seen["p:"+String(result[i].path).split("/").join("\\").toLowerCase()]=true;
+        for(var j=0;j<extra.length;j++){
+            var f=String(extra[j]).split(";;");if(f.length!=2||f[0]==""||f[1]=="")continue;
+            var path=f[1].split("|")[0];if(path==""||(type<256&&path!=f[1]))continue;
+            var key="p:"+path.split("/").join("\\").toLowerCase();if(seen[key])continue;
+            seen[key]=true;result.push({name:f[0],path:path,channels:f[1]});
+        }
+        return result;
+    }
+    function browseTextures(){this.menu.detailBrowser.openTextures(this.currentTint,this.textureChoices(this.currentTint.type));}
     function tintAction(d)
     {
         if(d.action=="color"){if(this.tintAllowed(this.currentTint))this.picker(this.currentTint.color,this,"setTintColor",false,"previewTintColor");}
         else if(d.action=="glow")this.picker(this.currentTint.glow,this,"setTintColor",true,"previewTintColor");
         else if(d.action=="texture")this.browseTextures();
+        else if(d.action=="skin"&&this.currentTint.skinPath!=undefined)this.menu.notice("Base skin texture",this.currentTint.skinPath);
         else if(d.action=="path")this.menu.inputDialog("Texture path",this.currentTint.texture,this,"setTexture");
         else if(d.action=="clear"){this.setTintColor(this.currentTint.color&0xFFFFFF,false);this.rememberTextureColor(this.currentTint,this.currentTint.color);}
     }
@@ -276,11 +298,12 @@ class openracemenu.Colors
     }
     // Typed path (slot submenu): applied, the submenu shown again.
     function setTexture(path){var t=this.currentTint;if(!this.editable(t))return;this.applyTexture(t,path);this.editTint(t);}
-    function applyTexture(t,path)
+    function applyTexture(t,path,channels)
     {
         t.texture=path;
         var latest=this.findTint(t.type,t.index);if(latest!=undefined)latest.texture=path;
-        this.bridge.event(t.type>=256?"RSM_OverlayTextureChange":"RSM_TintTextureChange",path,t.type*1000+t.index);
+        var payload=t.type>=256&&channels!=undefined?channels:path;
+        this.bridge.event(t.type>=256?"RSM_OverlayTextureChange":"RSM_TintTextureChange",payload,t.type*1000+t.index);
     }
     function hex(value){var s="#";for(var i=7;i>=0;i--)s+="0123456789ABCDEF".charAt((value>>>(i*4))&15);return s;}
     function picker(value,scope,method,context,liveMethod)

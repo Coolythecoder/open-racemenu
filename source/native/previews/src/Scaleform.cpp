@@ -5,6 +5,10 @@
 #include "PreviewTextures.h"
 #include "Settings.h"
 #include "TextUtil.h"
+#ifdef OPENRM_BACKEND_API
+#	include "BackendPaints.h"
+#	include "orm/ClientSKSE.h"
+#endif
 
 #include <cmath>
 #include <limits>
@@ -60,6 +64,33 @@ namespace openrm::scaleform
 				PreviewTextures::GetSingleton()->SetPaintWindow(paths, type);
 			}
 		};
+
+#ifdef OPENRM_BACKEND_API
+		class CatalogPaints final : public RE::GFxFunctionHandler
+		{
+		public:
+			void Call(Params& args) override
+			{
+				if (!args.movie || !args.retVal || args.argCount != 1 || !args.args[0].IsNumber()) return;
+				const double kind = args.args[0].GetNumber();
+				if (!backend::PaintKind(kind)) return;
+				const auto client = orm::api::connect();
+				if (!client) return;
+				const auto player = RE::PlayerCharacter::GetSingleton();
+				const auto race = player ? player->GetRace() : nullptr;
+				const auto npc = player ? player->GetActorBase() : nullptr;
+				const auto id = race && !race->IsDeleted() ? race->GetFormID() : 0u;
+				const auto sex = npc && !npc->IsDeleted() ? static_cast<int>(npc->GetSex()) : -1;
+				const auto rows = backend::Paints(client, kind, id, sex);
+				args.movie->CreateArray(args.retVal);
+				for (const auto& row : rows) {
+					RE::GFxValue value;
+					args.movie->CreateString(&value, row.c_str());
+					if (!args.retVal->PushBack(value)) break;
+				}
+			}
+		};
+#endif
 
 		class TintMasks final : public RE::GFxFunctionHandler
 		{
@@ -155,6 +186,9 @@ namespace openrm::scaleform
 		AddFunction<SetPreviewWindow>(a_movie, a_root, "SetPreviewWindow");
 		AddFunction<SetPaintWindow>(a_movie, a_root, "SetPaintWindow");
 		AddFunction<TintMasks>(a_movie, a_root, "TintMasks");
+#ifdef OPENRM_BACKEND_API
+		AddFunction<CatalogPaints>(a_movie, a_root, "CatalogPaints");
+#endif
 		AddFunction<SaveSetting>(a_movie, a_root, "SaveSetting");
 		const auto settings = Settings::Load(game::GetIniPath());
 		export_settings(a_movie, a_root, settings);

@@ -20,7 +20,7 @@ file(COPY_FILE "${SOURCE_DIR}/source/data/interface/openrm/openrm.ini" "${_STAGE
 file(COPY "${SOURCE_DIR}/source/translations" DESTINATION "${_STAGE}/interface")
 if(UI_ONLY)
     file(COPY "${SOURCE_DIR}/LICENSE" "${SOURCE_DIR}/THIRD_PARTY_NOTICES.md" DESTINATION "${_STAGE}/docs/OpenRaceMenuUI")
-    set(_ZIP "${BUILD_DIR}/OpenRaceMenu-UI-${VERSION}.zip")
+    set(_ZIP "${BUILD_DIR}/OpenRaceMenu-UI-${VERSION}-backend.zip")
     file(ARCHIVE_CREATE OUTPUT "${_ZIP}" PATHS interface docs FORMAT zip MTIME "2026-01-01 00:00:00 UTC" WORKING_DIRECTORY "${_STAGE}")
     message(STATUS "${_ZIP}")
     return()

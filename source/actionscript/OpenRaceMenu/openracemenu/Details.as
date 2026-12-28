@@ -43,14 +43,14 @@ class openracemenu.Details
         this.kind="texture";this.tint=tint;this.tintType=tint.type;this.title=tint.name;this.originalTexture=tint.texture;this.items=[];this.tags=[];this.selected=-1;
         for(var i=0;i<list.length;i++){
             var path=String(list[i].path);
-            this.items.push({name:openracemenu.Widgets.plain(list[i].name),index:i,source:this.folder(path),tags:[],cache:{path:path}});
+            this.items.push({name:openracemenu.Widgets.plain(list[i].name),index:i,source:this.folder(path),tags:[],cache:{path:path,channels:list[i].channels}});
             if(path.toLowerCase()==String(tint.texture).toLowerCase())this.selected=i;
         }
         // "default" (no paint) leads the list, like "None" for masks; RaceMenu registers it last.
         var plain=[];var rest=[];
         for(var k=0;k<this.items.length;k++){var it=this.items[k];var file=it.cache.path.toLowerCase();(it.name.toLowerCase()=="default"||file.substr(file.length-12)=="\\default.dds"||file.substr(file.length-12)=="/default.dds"?plain:rest).push(it);}
         this.items=plain.concat(rest);
-        this.original=this.selected;this.context=undefined;
+        this.original=this.selected;this.context={generation:this.menu.model.generation};
         this.load();
     }
     function folder(path){var parts=String(path).split("/").join("\\").split("\\");return parts.length>1?parts[parts.length-2]:"Textures";}
@@ -106,10 +106,15 @@ class openracemenu.Details
             if(mask.value!=index){this.menu.changeSlider(mask,index);this.menu.flush();}return true;
         }
         if(this.kind=="texture"){
+            if(this.context.generation!=this.menu.model.generation)return false;
             var path=index==this.original?this.originalTexture:undefined;
-            for(var t=0;t<this.items.length;t++)if(this.items[t].index==index)path=this.items[t].cache.path;
+            var channels;
+            for(var t=0;t<this.items.length;t++)if(this.items[t].index==index){
+                if(index!=this.original)path=this.items[t].cache.path;
+                channels=this.items[t].cache.channels;
+            }
             if(path==undefined||!this.menu.colors.editable(this.tint))return false;
-            if(String(this.tint.texture)!=path)this.menu.colors.applyTexture(this.tint,path);return true;
+            if(String(this.tint.texture)!=path)this.menu.colors.applyTexture(this.tint,path,channels);return true;
         }
         var s=this.slider();if(s==undefined)return false;
         if(this.context.generation!=this.menu.model.generation)return false;

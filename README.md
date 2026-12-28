@@ -13,8 +13,21 @@ The backend builds the three matching DLLs for your runtime.
 ## Installation
 
 Install the UI-only ZIP and the backend package for your game. Disable original RaceMenu.
-If you already use the original OpenRaceMenu 1.0.1 interface, the same menu files work with the matching backend DLLs.
-Keep one interface provider and one set of DLLs.
+Keep one interface provider and one set of DLLs. The original OpenRaceMenu 1.0.1 menu
+still handles ordinary registrations. Use this fork's menu and the matching development
+backend together for the additional controls below.
+
+## Paints and skin textures
+
+Open a tint or overlay slot and choose **Texture**. The picker keeps the registered
+entries and supplements them from the backend's `ORM_PaintCatalog` v1 service.
+It reads a fresh snapshot on each opening. Makeup follows the current player race and sex.
+The native mask sliders keep their original order. Tattoos use their diffuse image for
+previews and send the additional material paths when applied. Cancel restores the original choice.
+
+**View base skin texture** shows the current third-person diffuse path when the backend
+can identify an attached skin surface. The path is read-only. If the catalog is unavailable,
+the picker falls back to the menu's ordinary registrations.
 
 ## VR development
 
@@ -34,7 +47,7 @@ cmake --preset release
 cmake --build --preset release --target package_ui
 ```
 
-The archive is `build/release/OpenRaceMenu-UI-1.0.1.zip`. The original upstream
+The archive is `build/release/OpenRaceMenu-UI-1.0.1-backend.zip`. The original upstream
 `package_mod` target builds a separate desktop companion for the original RaceMenu.
 Use `package_ui` with OpenRaceMenuBackend.
 
