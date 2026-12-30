@@ -106,15 +106,19 @@ class openracemenu.Presets
     // the preset to the player, RequestTintSave lets RaceMenu's scripts save the
     // imported colours, ReloadSliders follows after 500 ms, then RequestTintLoad
     // and the hair colour restore them. No OpenRaceMenu native loader is involved.
-    function loadFile(file)
+    function loadFile(file,action,options)
     {
         if(this.sync!=undefined){this.menu.status("Wait for the preset to finish loading");return;}
         this.menu.flush();this.menu.colors.clearTextureColors();this.menu.sculpt.leave();
-        var data={};var error=this.bridge.nativeCall("LoadPreset",[file.path,data,this.isJson(file.path)]);
-        if(error!==false){this.menu.status("Failed to load preset from "+file.name);return;}
-        this.trace("loaded "+file.path+"; saving tints before slider reload");
+        // Selective loading and restoring a checkpoint reuse the same tint
+        // save, slider rebuild and colour synchronization as a normal load.
+        var data=action==undefined?{}:options;
+        var error=action==undefined?this.bridge.nativeCall("LoadPreset",[file.path,data,this.isJson(file.path)]):
+                                    this.bridge.nativeCall("EditorAction",[action,data]);
+        if(error!==false){this.menu.status(data.message?data.message:"Could not apply "+file.name);return;}
+        this.trace("loaded "+file.name+"; saving tints before slider reload");
         this.bridge.event("RSM_RequestTintSave","",0);
-        this.sync={name:file.name,data:data};
+        this.sync={name:file.name,data:data,action:action};
         this.menu.modal={kind:"applying"};this.menu.ui.dialog._visible=false;this.menu.status("Applying "+file.name+"...");
         this.syncTimer=setInterval(this,"reloadSliders",500);
     }
@@ -128,7 +132,9 @@ class openracemenu.Presets
         // RaceMenu.SendPlayerTint(hair) plus exact-zero masks, which LoadTints skips.
         this.menu.colors.applyPreset(s.data);
         // A preset loaded from the browser returns to the sliders.
-        this.cancelSync();if(this.menu.mode==1)this.menu.setMode(0);this.menu.status("Loaded preset from "+s.name);
+        this.cancelSync();if(this.menu.mode==1)this.menu.setMode(0);
+        if(s.action==undefined&&this.menu.editorTools!=undefined)this.menu.editorTools.changed();
+        this.menu.status(s.action==undefined?"Loaded preset from "+s.name:s.name+" applied");
         var tints=this.menu.colors.presetTintCount(s.data);
         if(tints>15)this.menu.notice("Too many tints","This preset uses "+tints+" face tints, but Skyrim shows at most 15 at once. Only the first 15 are visible; set unwanted tints to opacity 0 in Colors & overlays.");
         this.menu.publishReadiness();

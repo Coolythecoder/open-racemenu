@@ -1816,6 +1816,18 @@
       </names>
     </item>
     <item type="DoInitActionTag" spriteId="114" actionBytes="00" forceWriteAsLong="true" />
+    <item type="DefineSpriteTag" spriteId="115" frameCount="0" hasEndTag="true" forceWriteAsLong="true">
+      <subTags />
+    </item>
+    <item type="ExportAssetsTag" forceWriteAsLong="true">
+      <tags>
+        <item>115</item>
+      </tags>
+      <names>
+        <item>__Packages.openracemenu.EditorTools</item>
+      </names>
+    </item>
+    <item type="DoInitActionTag" spriteId="115" actionBytes="00" forceWriteAsLong="true" />
     <item type="PlaceObject2Tag" characterId="95" depth="1" placeFlagHasCharacter="true" placeFlagHasMatrix="true" placeFlagMove="false" placeFlagHasName="true" placeFlagHasColorTransform="false" name="RaceSexMenuBaseInstance">
       <matrix type="MATRIX" hasScale="true" hasRotate="false" scaleX="1" scaleY="1" rotateSkew0="0.0" rotateSkew1="0.0" translateX="0" translateY="0" />
     </item>

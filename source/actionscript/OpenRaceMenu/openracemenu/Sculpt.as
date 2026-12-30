@@ -286,12 +286,13 @@ class openracemenu.Sculpt
         if(this.historyIndex<this.history.length-1)this.history.splice(this.historyIndex+1);
         if(this.history.length>=this.limit)this.history.shift();
         this.history.push(action);this.historyIndex=action.id;
+        if(this.menu.editorTools!=undefined)this.menu.editorTools.changed();
         for(var i=0;i<this.history.length;i++)this.history[i].historyIndex=i;
         this.render();
     }
     // GoToAction updates the face model (UpdateModelFace); UndoAction/RedoAction do not.
-    function undo(){this.endGesture();if(this.historyIndex>=0)this.historyIndex=this.bridge.nativeCall("GoToAction",[this.historyIndex-1]);this.render();}
-    function redo(){this.endGesture();if(this.historyIndex<this.history.length-1)this.historyIndex=this.bridge.nativeCall("GoToAction",[this.historyIndex+1]);this.render();}
+    function undo(){this.endGesture();if(this.historyIndex>=0){this.historyIndex=this.bridge.nativeCall("GoToAction",[this.historyIndex-1]);if(this.menu.editorTools!=undefined)this.menu.editorTools.changed();}this.render();}
+    function redo(){this.endGesture();if(this.historyIndex<this.history.length-1){this.historyIndex=this.bridge.nativeCall("GoToAction",[this.historyIndex+1]);if(this.menu.editorTools!=undefined)this.menu.editorTools.changed();}this.render();}
     // HistoryWindow.createActionName: undo types 1 stroke, 2 clear mask, 3 clear
     // sculpt, 4 import; stroke types are 1-based (1 Mask add ... 6 Smooth).
     function actionName(a)
@@ -306,7 +307,7 @@ class openracemenu.Sculpt
         for(var i=0;i<this.history.length;i++){var a=this.history[i];rows.push({name:(i+1)+". "+this.actionName(a)+" / "+a.part,display:i<=this.historyIndex?"Applied":"Undone",historyIndex:i});}
         this.menu.showList("History",rows,this,"goTo","Select a state to undo or redo up to that point");
     }
-    function goTo(d){this.endGesture();this.historyIndex=this.bridge.nativeCall("GoToAction",[d.historyIndex]);this.menu.closeDialog();this.render();}
+    function goTo(d){this.endGesture();this.historyIndex=this.bridge.nativeCall("GoToAction",[d.historyIndex]);this.menu.editorTools.changed();this.menu.closeDialog();this.render();}
     function clearSculpt()
     {
         var rows=[];var indices=[];

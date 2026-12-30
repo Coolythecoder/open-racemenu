@@ -54,7 +54,7 @@ class openrm.PresetBrowser
     function renderSettings()
     {
         var menu=this.ui.filterMenu;var c=this.columns;var sorts={name:"Sort: name",date:"Sort: date",size:"Sort: size"};
-        var labels=["Preset details",sorts[c.sortBy],"Date modified","Size","Refresh previews"];
+        var labels=["Tools and details",sorts[c.sortBy],"Date modified","Size","Refresh previews"];
         for(var k=0;k<5;k++){var row=menu["row"+k];this.text(row.textField,labels[k]);
             row.gotoAndStop((k==2&&c.showDate)||(k==3&&c.showSize)?"on":"off");row.selectIndicator._visible=k==this.settingsCursor;}
     }

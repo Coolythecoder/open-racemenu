@@ -35,7 +35,7 @@ class openracemenu.PresetHost
     {
         this.details=undefined;if(entry==undefined||entry.path==undefined)return;
         var data={};if(this.bridge.nativeCall("ReadPreset",[entry.path,data,this.menu.presets.isJson(entry.path)])!==false)return;
-        this.details={name:entry.name,data:data};var missing=[];
+        this.details={name:entry.name,path:entry.path,data:data};var missing=[];
         for(var i=0;i<data.mods.length;i++)if(data.mods[i].loadedIndex==255)missing.push(data.mods[i].name);
         this.details.missing=missing;
         var tints=this.menu.colors.presetTintCount(data);var notes=[];

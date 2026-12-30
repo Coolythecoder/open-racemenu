@@ -16,6 +16,8 @@ class openracemenu.PresetApply
         if(current.sex!=target.sex&&this.sexSlider()==undefined){this.menu.status("Game sex control unavailable");return;}
         var data={};if(this.menu.bridge.nativeCall("ReadPreset",[request.file.path,data,this.menu.presets.isJson(request.file.path)])!==false){this.menu.status("Preset could not be read");return;}
         this.menu.endSliderDrag();this.menu.flush();
+        // Capture the current appearance before the game can switch race or sex.
+        this.menu.editorTools.checkpoint(false);
         this.pending={file:request.file,context:target,phase:"ready",deadline:getTimer()+20000};
         this.menu.modal={kind:"applying"};this.menu.ui.dialog._visible=false;
         this.menu.status("Applying "+request.file.name+" ("+target.label+")...");

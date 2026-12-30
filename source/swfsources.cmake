@@ -93,7 +93,7 @@ endmacro()
 set(SWF_FRAME_SOURCES Frames/frame_1/DoAction.as)
 Add_SWF(racesex_menu racesex_menu.swf racesex_menu.xml
     OpenRaceMenu/openracemenu {
-        Bridge.as Model.as Widgets.as Navigation.as LeftList.as Motion.as Menu.as TextEntry.as Sculpt.as Presets.as PresetApply.as PresetHost.as Camera.as Colors.as Dyes.as Details.as
+        Bridge.as Model.as Widgets.as Navigation.as LeftList.as Motion.as Menu.as TextEntry.as Sculpt.as Presets.as PresetApply.as PresetHost.as EditorTools.as Camera.as Colors.as Dyes.as Details.as
         compat { Skee.as Apprentice.as }
     }
     Common/openrm/ScrollBar.as Common/openrm/Layout.as

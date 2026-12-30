@@ -294,6 +294,7 @@ class openracemenu.Colors
         else{t.color=value;event=t.type==128?"RSM_HairColorChange":t.type>=256?"RSM_OverlayColorChange":"RSM_TintColorChange";}
         var latest=this.findTint(t.type,t.index);if(latest!=undefined){if(glow)latest.glow=value;else latest.color=value;}
         this.bridge.event(event,String(value|0),t.type==128?0:t.type*1000+t.index);
+        if(this.menu.editorTools!=undefined)this.menu.editorTools.changed();
         if(this.menu.mode==0)this.menu.refresh();
     }
     // Typed path (slot submenu): applied, the submenu shown again.
@@ -304,6 +305,7 @@ class openracemenu.Colors
         var latest=this.findTint(t.type,t.index);if(latest!=undefined)latest.texture=path;
         var payload=t.type>=256&&channels!=undefined?channels:path;
         this.bridge.event(t.type>=256?"RSM_OverlayTextureChange":"RSM_TintTextureChange",payload,t.type*1000+t.index);
+        if(this.menu.editorTools!=undefined)this.menu.editorTools.changed();
     }
     function hex(value){var s="#";for(var i=7;i>=0;i--)s+="0123456789ABCDEF".charAt((value>>>(i*4))&15);return s;}
     function picker(value,scope,method,context,liveMethod)

@@ -4,7 +4,7 @@ class openracemenu.Menu
     var ready; var initialized; var mode; var platform; var ps3; var modal; var nameEnabled; var nameConfigured; var textEntry;
     var mouseListener; var inputDelegate; var heldKeys; var pending; var timer; var clipboard;
     var lightPressed; var activeSlider; var dragSlider; var dragTimer; var detailOffset;
-    var bottomLoader; var focusPanel; var disposed; var finishKey;var detailBrowser;var presetBrowser;
+    var bottomLoader; var focusPanel; var disposed; var finishKey;var detailBrowser;var presetBrowser;var editorTools;
     var leftList;var searchShortcut;var announcedSliders;var announcedCategories;var readinessTimer;var hairPending;var pendingRace;var lastDiagnostic;
     var confirmationToken;var confirmationTimer;var presetApplyKey;var adjustRepeat;var introDone;var introTimer;var apprentice;
     // Authored places (openrm.Layout): panels per mode, button row and bar, dialog kinds.
@@ -19,6 +19,7 @@ class openracemenu.Menu
         this.textEntry=new openracemenu.TextEntry(this);this.apprentice=new openracemenu.compat.Apprentice(this);
         this.detailBrowser=new openracemenu.Details(this);
         this.presetBrowser=new openracemenu.PresetHost(this);
+        this.editorTools=new openracemenu.EditorTools(this);
         this.mode=0;this.platform=0;this.nameEnabled=false;this.detailOffset=0;this.focusPanel=0;
         this.initialized=false;this.announcedSliders=0;this.announcedCategories=0;this.hairPending=false;this.pendingRace=false;
         this.heldKeys={};this.wide={left:0,right:0};
@@ -137,6 +138,7 @@ class openracemenu.Menu
         var event=this.initialized?"RSM_Reinitialized":"RSM_Initialized";
         // Advance before dispatch: Papyrus/host callbacks can be reentrant.
         this.announcedSliders=this.model.generation;if(!this.initialized)this.hairPending=true;this.initialized=true;
+        if(this.editorTools!=undefined)this.editorTools.ready();
         this.bridge.event(event,"",0);
     }
     // RaceMenu's script sends the hair colour as 0 on open and only reads the real one after a
@@ -270,13 +272,13 @@ class openracemenu.Menu
             button.disableFocus=true;button.disabled=true;
         }
         panel.clearButtons();
-        if(this.mode==1&&this.modal!=undefined){
+        if((this.mode==1||this.modal.scope==this.editorTools)&&this.modal!=undefined){
             var accept=this.addHint(panel,{text:openracemenu.Widgets.tr("Confirm"),controls:this.platform==0?{keyCode:28}:{name:"Accept",context:1}});accept.disabled=false;accept.addEventListener("click",this,"done");
             var cancel=this.addHint(panel,{text:openracemenu.Widgets.tr("Back"),controls:this.platform==0?{keyCode:15}:{name:"Cancel",context:1}});cancel.disabled=false;cancel.addEventListener("click",this,"back");
             panel.updateButtons(true);return;
         }
         if(this.mode==1&&this.modal==undefined){
-            var presetActions=[{text:"Apply preset",key:18,method:"presetApply",pad:{keyCode:276}},{text:"Back",key:15,method:"back",pad:{name:"Cancel",context:1}},{text:"Search",key:57,method:"presetSearch"},{text:"Race / sex",key:46,method:"presetContext",pad:[{keyCode:openracemenu.Bridge.PAD_LB},{keyCode:openracemenu.Bridge.PAD_RB}]},{text:this.platform==0?"Details":"List options",key:23,method:this.platform==0?"presetDetails":"presetOptions",pad:{name:"Sneak",context:0}},{text:"Save new",quick:63,control:"Quicksave",method:"presetSave",pad:{name:"Wait",context:0}},{text:"Reset view",method:"presetResetView",pad:{keyCode:279}}];
+            var presetActions=[{text:"Apply preset",key:18,method:"presetApply",pad:{keyCode:276}},{text:"Back",key:15,method:"back",pad:{name:"Cancel",context:1}},{text:"Search",key:57,method:"presetSearch"},{text:"Race / sex",key:46,method:"presetContext",pad:[{keyCode:openracemenu.Bridge.PAD_LB},{keyCode:openracemenu.Bridge.PAD_RB}]},{text:this.platform==0?(this.editorTools.available()?"Tools":"Details"):"List options",key:23,method:this.platform==0?"presetDetails":"presetOptions",pad:{name:"Sneak",context:0}},{text:"Save new",quick:63,control:"Quicksave",method:"presetSave",pad:{name:"Wait",context:0}},{text:"Reset view",method:"presetResetView",pad:{keyCode:279}}];
             for(var p=0;p<presetActions.length;p++){var a=presetActions[p];
                 // Gamepad: no virtual keyboard for search (as RaceMenu); keyboard resets the view with its button.
                 if(this.platform!=0?a.pad==undefined:a.key==undefined&&a.control==undefined)continue;
@@ -307,6 +309,10 @@ class openracemenu.Menu
             if(this.platform!=0)this.addHint(panel,{text:openracemenu.Widgets.tr("Category"),controls:[{keyCode:openracemenu.Bridge.PAD_LB},{keyCode:openracemenu.Bridge.PAD_RB}]});
             this.addHint(panel,{text:openracemenu.Widgets.tr("Light"),controls:{name:this.platform==0?"Sneak":"Wait",context:0}});
             this.addHint(panel,{text:openracemenu.Widgets.tr("Adjust"),controls:[{name:"Left",context:1},{name:"Right",context:1}]});
+            if(this.platform==0&&this.editorTools.available()){
+                var history=this.addHint(panel,{text:openracemenu.Widgets.tr("History"),controls:{keyCode:23}});
+                history.disabled=false;history.addEventListener("click",this,"presetDetails");
+            }
         }else{
             var sliders=this.addHint(panel,{text:openracemenu.Widgets.tr("Sliders"),controls:this.platform==0?{keyCode:59}:{name:"Cancel",context:1}});sliders.disabled=false;sliders.addEventListener("click",this,"returnToSliders");
             if(this.mode==2){
@@ -337,7 +343,7 @@ class openracemenu.Menu
     // RaceMenu plays Skyrim's menu sounds through GameDelegate PlaySound.
     function sound(name){this.bridge.game("PlaySound",[name]);}
     function returnToSliders(){if(this.modal==undefined)this.setMode(0);}
-    function presetDetails(){if(this.mode==1&&this.modal==undefined)this.presetBrowser.showDetails();}
+    function presetDetails(){if((this.mode==0||this.mode==1)&&this.modal==undefined)this.editorTools.open();}
     function presetApply(){if(this.presetBrowser.onPresetInteractive())this.presetBrowser.view.apply();}
     function presetSearch(){if(this.presetBrowser.onPresetInteractive())this.presetBrowser.search();}
     function presetContext(){if(this.presetBrowser.onPresetInteractive())this.presetBrowser.view.cycleContext();}
@@ -624,6 +630,7 @@ class openracemenu.Menu
         // Native changes also notify Papyrus so it sends the updated hair/tint
         // colors back through RSM_AddTints, just as addon sliders notify it.
         this.bridge.event("RSM_SliderChange",s.callback,s.value);
+        if(this.editorTools!=undefined)this.editorTools.changed();
     }
     function detailAction(d)
     {
@@ -809,7 +816,7 @@ class openracemenu.Menu
         Selection.setFocus(null);this.bridge.textInput(false);
         this.ui.meshHint._visible=this.mode==3;
         this.ui.meshCursor._visible=this.mode==3&&this.focusPanel==2&&!this.sculpt.livePreview;
-        if(this.mode==1)this.bottomHints();
+        if(this.mode==1||m.scope==this.editorTools)this.bottomHints();
         if(!accepted&&m.cancelScope!=undefined)m.cancelScope[m.cancelMethod]();
         if(m.kind=="name"){this.nameEnabled=false;this.nameConfigured=false;if(!accepted)this.bridge.game("ChangeName",[]);}
         if(this.mode==3)this.sculpt.render();this.updateModalAppearance();this.renderModeTabs();if(this.leftList.active())this.leftList.render();
@@ -1086,6 +1093,7 @@ class openracemenu.Menu
         if(this.textEntry.active)return this.textEntry.handleInput({value:repeat?"keyHold":"keyDown"},code);
         if(this.editingText()){if(code==13){Selection.setFocus(null);this.bridge.textInput(false);if(this.modal!=undefined&&this.modal.kind!="list")this.acceptDialog();}else if(code==27){Selection.setFocus(null);this.bridge.textInput(false);if(this.modal!=undefined)this.closeDialog();}return true;}
         if(this.modal!=undefined)return false;
+        if(this.mode==0&&code==73&&this.editorTools.available()){if(!repeat)this.presetDetails();return true;}
         if(this.mode==1){
             if(code==33||code==34){if(this.presetBrowser.overPreview())this.presetBrowser.zoom(code==33?1:-1);else this.presetBrowser.scroll(code==33?5:-5);return true;}
             if(code==32){if(!this.presetBrowser.overPreview())this.presetSearch();return true;}
@@ -1235,6 +1243,7 @@ class openracemenu.Menu
     function HideLoadingIcon(){this.status("");if(this.pendingRace){this.pendingRace=false;this.bridge.event("RSM_RaceChanged","",0);}}
     // Closing: the panels slide out while the authored timeline (frames 2 - 9) fades out.
     function FadeOut(){
+        this.editorTools.stop(true);
         var panels=[this.ui.navigation,this.ui.settings,this.ui.detailHost,this.ui.meshEditorHost];
         for(var i=0;i<panels.length;i++)if(panels[i]._visible){if(panels[i].ormHomeX==undefined){panels[i].ormHomeX=panels[i]._x;panels[i].ormHomeY=panels[i]._y;}openracemenu.Motion.play(panels[i],250,undefined,0,0,0,-24,0);}
         this.dispose();this.root.gotoAndPlay(2);
@@ -1309,5 +1318,5 @@ class openracemenu.Menu
         for(var i=0;i<values.length;i++)this.bridge.event("RSM_ClipboardData",String(i),values[i]);
         this.bridge.event("RSM_ClipboardFinished","",0);
     }
-    function dispose(){clearInterval(this.introTimer);this.introTimer=undefined;if(this.disposed)return;this.disposed=true;clearInterval(this.readinessTimer);this.readinessTimer=undefined;if(this.mode==1)this.presetBrowser.close();this.presets.application.cancel();this.presets.cancelSync();if(this.modal!=undefined)this.closeDialog();this.textEntry.close();this.endSliderDrag();this.flush();this.colors.clearTextureColors();this.sculpt.leave();this.camera.restore();this.apprentice.send();Mouse.removeListener(this.mouseListener);this.inputDelegate.removeEventListener("input",this,"onInput");this.heldKeys={};this.bridge.dispose();}
+    function dispose(){clearInterval(this.introTimer);this.introTimer=undefined;if(this.disposed)return;this.disposed=true;if(this.editorTools!=undefined)this.editorTools.stop(false);clearInterval(this.readinessTimer);this.readinessTimer=undefined;if(this.mode==1)this.presetBrowser.close();this.presets.application.cancel();this.presets.cancelSync();if(this.modal!=undefined)this.closeDialog();this.textEntry.close();this.endSliderDrag();this.flush();this.colors.clearTextureColors();this.sculpt.leave();this.camera.restore();this.apprentice.send();Mouse.removeListener(this.mouseListener);this.inputDelegate.removeEventListener("input",this,"onInput");this.heldKeys={};this.bridge.dispose();}
 }

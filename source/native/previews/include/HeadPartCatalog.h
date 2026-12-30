@@ -37,7 +37,11 @@ namespace openrm
 		std::vector<Job>             jobs;
 		std::vector<const HeadPart*> ordered;
 		for (const auto& part : a_parts) {
-			if (part.id && !part.deleted && (!part.extra || part.playable)) {
+			// Only slider choices need their own pictures. Keep the full byID
+			// and heads tables above for attached models and context faces.
+			// The backend clears the playable bit for extended slider types
+			// to keep those types out of Skyrim's seven built-in arrays.
+			if (part.id && !part.deleted && !part.extra && (part.playable || part.kind > PartKind::kBrows)) {
 				ordered.push_back(&part);
 			}
 		}

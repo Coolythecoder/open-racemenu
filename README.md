@@ -12,10 +12,30 @@ The backend builds the three matching DLLs for your runtime.
 
 ## Installation
 
-Install the UI-only ZIP and the backend package for your game. Disable original RaceMenu.
-Keep one interface provider and one set of DLLs. The original OpenRaceMenu 1.0.1 menu
-still handles ordinary registrations. Use this fork's menu and the matching development
-backend together for the additional controls below.
+Install the combined Open Source RaceMenu installer for your game. Disable
+standalone UI packages and original RaceMenu. The UI-only build is an input
+to that installer. Keep one interface provider and one set of DLLs.
+
+## Preset tools and history in 1.4
+
+With the matching backend, highlight a preset and choose **Tools** or press
+**I**. On a controller, open **List options** and select **Tools and details**.
+If a 3D preview fails, the highlighted file can still be inspected.
+
+- **Check dependencies** lists issues with the selected file.
+- **Choose parts to load** starts with all groups set to **Keep**. Toggle
+  the groups to import. **Repair missing cosmetics** requests safe fallbacks.
+  Review the selection and confirm before applying. Your current race and
+  sex stay in place. The ordinary **Apply preset** command still loads a full
+  preset, including its chosen race and sex.
+- **Undo appearance edit**, **Redo appearance edit** and **Save checkpoint**
+  are available without a selected file. In Sliders, choose **History** or
+  press **I** to reach them directly. Sculpt retains its own stroke history.
+- After a slider, paint or Sculpt edit, the menu requests a checkpoint after
+  900 ms of inactivity. It waits for open pickers, drags and gestures to
+  finish. Changes made just before a crash may be missing. If a compatible
+  recovery exists, choose **Recover unfinished edits** or **Discard recovery**
+  and confirm. Confirm the character before recovering edits.
 
 ## Paints and skin textures
 
@@ -50,6 +70,10 @@ cmake --build --preset release --target package_ui
 The archive is `build/release/OpenRaceMenu-UI-1.0.1-backend.zip`. The original upstream
 `package_mod` target builds a separate desktop companion for the original RaceMenu.
 Use `package_ui` with OpenRaceMenuBackend.
+
+Run `node tests/editor-tools.js` with Node.js 18 or newer to exercise the
+menu actions and timer ordering against a simulated native bridge. This
+check does not render the Flash movies or start Skyrim.
 
 ## License
 
