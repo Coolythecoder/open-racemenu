@@ -98,7 +98,10 @@ namespace openrm
 	};
 
 	inline constexpr char RENDERER_VERSION[] = "OpenRM head part renderer 10";
-	Scene                 LoadScene(const Job& a_job, const ReadAsset& a_read, const ReadDigest& a_digest = {});
+	inline constexpr std::size_t THUMBNAIL_MODEL_LIMIT = 24u * 1024 * 1024;
+	inline constexpr std::size_t THUMBNAIL_ASSET_LIMIT = 96u * 1024 * 1024;
+	inline constexpr std::size_t THUMBNAIL_SCENE_LIMIT = 128u * 1024 * 1024;
+	Scene                 LoadScene(const Job& a_job, const ReadAsset& a_read, const ReadDigest& a_digest = {}, bool a_bounded = false);
 
 	struct Palette
 	{

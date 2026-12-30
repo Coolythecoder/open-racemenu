@@ -112,35 +112,63 @@ namespace openrm
 			palette.hairTint[i] = a_settings.thumbnailHair[i] / 255.0f;
 			palette.background[i] = a_settings.thumbnailBackground[i] / 255.0f;
 		}
+		SKSE::log::info("Head-part thumbnails on demand: {} catalog images, source reads deferred until the first visible page", a_jobs.size());
 		thumbnails = new StartupCache(cacheDirectory, session_seed(), std::move(a_jobs), palette);
+		// Capture the original loading thread, never the UI thread that
+		// first requests an image. Keep the timeout relative to DataLoaded.
+		loadingDeadline = ::GetTickCount64() + LOADING_TIMEOUT_MS;
+		if (auto handle = ::OpenThread(SYNCHRONIZE, FALSE, ::GetCurrentThreadId())) {
+			loadingThread = std::shared_ptr<void>(handle, [](void* a_handle) { ::CloseHandle(a_handle); });
+		}
 		paints = new paint::Cache(cacheDirectory, palette, game::LoadAsset, [](const std::string& a_message) { SKSE::log::warn("Paint preview {}", a_message); });
 	}
 
-	void PreviewTextures::StartWorker() const
+	void PreviewTextures::StartWorker()
 	{
-		// other plugins still read archives on this thread and may release our streams, it ends after loading
-		const auto loading = ::OpenThread(SYNCHRONIZE, FALSE, ::GetCurrentThreadId());
-		std::thread([cache = thumbnails, loading] {
-			if (loading) {
-				::WaitForSingleObject(loading, LOADING_TIMEOUT_MS);
-				::CloseHandle(loading);
-			}
-			SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
-			SKSE::log::info("{}", StartupCache::Describe(cache->Run(game::LoadAsset)));
-		}).detach();
+		if (!thumbnails || !thumbnails->HasRequests()) {
+			return;
+		}
+		std::call_once(workerStarted, [this] {
+			std::thread([cache = thumbnails, loading = loadingThread, deadline = loadingDeadline]() mutable {
+				// Other plugins may still be releasing archive streams.
+				const auto now = ::GetTickCount64();
+				if (loading && now < deadline) {
+					::WaitForSingleObject(loading.get(), static_cast<DWORD>(deadline - now));
+				}
+				loading.reset();
+				SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+				for (;;) {
+					cache->WaitForRequests();
+					const auto summary = cache->RunRequested(game::LoadThumbnailAsset);
+					if (summary.aborted) {
+						SKSE::log::warn("Head-part preview worker stopped: {}", summary.error);
+						return;
+					}
+					SKSE::log::debug("{}", StartupCache::Describe(summary));
+				}
+			}).detach();
+			loadingThread.reset();
+		});
 	}
 
 	void PreviewTextures::SetThumbnailWindow(const std::vector<RE::FormID>& a_ids)
 	{
 		thumbnailWindow.clear();
 		std::unordered_set<std::uint64_t> keep;
-		const bool                        female = game::IsPlayerFemale();
+		thumbnailFemale = game::IsPlayerFemale();
 		if (thumbnails) {
+			std::vector<RE::FormID> visible;
 			for (const auto id : a_ids) {
-				thumbnailWindow.insert(id);
-				keep.insert(thumbnails->Key(id, female));
+				if (visible.size() >= WINDOW_LIMIT) {
+					break;
+				}
+				if (thumbnailWindow.insert(id).second) {
+					visible.push_back(id);
+					keep.insert(thumbnails->Key(id, thumbnailFemale));
+				}
 			}
-			thumbnails->Prioritize(a_ids, female);
+			thumbnails->Prioritize(visible, thumbnailFemale);
+			StartWorker();
 		}
 		Retire(thumbnailImages, keep);
 	}
@@ -219,12 +247,17 @@ namespace openrm
 		RE::GFxValue replies;
 		a_movie->CreateArray(&replies);
 		const bool female = game::IsPlayerFemale();
+		// A pending lookup may follow a sex change before the page is
+		// rebuilt. Refresh its variants without reviving a discarded page.
+		if (female != thumbnailFemale && !thumbnailWindow.empty()) {
+			SetThumbnailWindow(std::vector<RE::FormID>(thumbnailWindow.begin(), thumbnailWindow.end()));
+		}
 		if (a_movie->GetVariable(&ids, "_root.ormThumbLookupIds") && ids.IsArray()) {
 			for (std::uint32_t i = 0; i < ids.GetArraySize() && i < LOOKUP_BATCH_LIMIT; ++i) {
 				RE::GFxValue id;
 				ids.GetElement(i, &id);
 				const auto form = scaleform::ToFormID(id.IsNumber() ? id.GetNumber() : 0);
-				const auto status = form ? thumbnails->Status(*form, female) : ImageStatus::kFailed;
+				const auto status = form && thumbnailWindow.contains(*form) ? thumbnails->Status(*form, female) : ImageStatus::kFailed;
 				const auto url = status == ImageStatus::kReady ? ThumbnailUrl(*form, thumbnails->Key(*form, female)) : std::string{};
 				replies.PushBack(make_reply(a_movie, "id", id, status, url));
 			}

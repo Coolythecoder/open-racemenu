@@ -2,6 +2,7 @@
 #include "CDXPreview.h"
 #include "PresetSceneCache.h"
 #include "PresetSize.h"
+#include "PreviewDDS.h"
 #include "TextUtil.h"
 
 #include <DirectXTex.h>
@@ -15,7 +16,6 @@ namespace openrm::presets
 	{
 		constexpr std::size_t SIZE = FACE_TINT_SIZE;
 		constexpr std::size_t MASK_CACHE_ENTRIES = 64;
-		constexpr std::size_t MASK_CACHE_BYTES = 128ull * 1024 * 1024;
 
 		std::array<float, 3> to_array(const openrm::text::RGB& a_color) { return { a_color.red, a_color.green, a_color.blue }; }
 		void                 checked(HRESULT a_result, std::string_view a_stage) { openrm::cdx::Checked(a_result, std::format("Could not {}", a_stage)); }
@@ -28,7 +28,7 @@ namespace openrm::presets
 			std::vector<std::uint8_t> coverage;
 		};
 
-		SceneCache<Mask> masks{ MASK_CACHE_ENTRIES, MASK_CACHE_BYTES };
+		SceneCache<Mask> masks{ MASK_CACHE_ENTRIES, budget::MASK_BYTES };
 	};
 
 	TintRenderer::TintRenderer() = default;
@@ -77,31 +77,12 @@ namespace openrm::presets
 						}
 						continue;
 					}
-					const auto           stage = "read face tint " + path;
-					constexpr auto       FLAGS = DirectX::DDS_FLAGS(DirectX::DDS_FLAGS_FORCE_RGB | DirectX::DDS_FLAGS_NO_16BPP |
-																	DirectX::DDS_FLAGS_EXPAND_LUMINANCE | DirectX::DDS_FLAGS_IGNORE_MIPS);
-					DirectX::TexMetadata metadata{};
-					checked(DirectX::GetMetadataFromDDSMemory(bytes.data(), bytes.size(), FLAGS, metadata), stage);
-					if (metadata.dimension != DirectX::TEX_DIMENSION_TEXTURE2D || metadata.arraySize != 1 || metadata.IsCubemap() ||
-						metadata.width > 8192 || metadata.height > 8192) {
-						throw std::runtime_error("Unsupported face tint dimensions: " + path);
+					if (a_current && !a_current()) {
+						return false;
 					}
-					DirectX::ScratchImage decoded;
-					checked(DirectX::LoadFromDDSMemory(bytes.data(), bytes.size(), FLAGS, &metadata, decoded), stage);
-					auto                  image = decoded.GetImage(0, 0, 0);
 					DirectX::ScratchImage rgba;
-					DirectX::ScratchImage resized;
-					if (DirectX::IsCompressed(image->format)) {
-						checked(DirectX::Decompress(*image, DXGI_FORMAT_R8G8B8A8_UNORM, rgba), "decode face tint " + path);
-						image = rgba.GetImage(0, 0, 0);
-					} else if (image->format != DXGI_FORMAT_R8G8B8A8_UNORM) {
-						checked(DirectX::Convert(*image, DXGI_FORMAT_R8G8B8A8_UNORM, DirectX::TEX_FILTER_DEFAULT, DirectX::TEX_THRESHOLD_DEFAULT, rgba), "convert face tint " + path);
-						image = rgba.GetImage(0, 0, 0);
-					}
-					if (image->width != SIZE || image->height != SIZE) {
-						checked(DirectX::Resize(*image, SIZE, SIZE, DirectX::TEX_FILTER_LINEAR | DirectX::TEX_FILTER_FORCE_NON_WIC, resized), "resize face tint " + path);
-						image = resized.GetImage(0, 0, 0);
-					}
+					checked(openrm::DecodePreviewDDS(bytes, SIZE, SIZE, rgba), "decode face tint " + path);
+					const auto image = rgba.GetImage(0, 0, 0);
 					// ISAlphaBlend uses the red channel
 					mask = std::make_shared<State::Mask>();
 					mask->coverage.resize(SIZE * SIZE);
@@ -141,6 +122,9 @@ namespace openrm::presets
 					}
 					row[x * 4 + 3] = 255;
 				}
+			}
+			if (a_current && !a_current()) {
+				return false;
 			}
 			std::filesystem::create_directories(a_output.parent_path());
 			checked(DirectX::SaveToDDSFile(*out, DirectX::DDS_FLAGS_NONE, a_output.c_str()), "save face tint " + a_output.string());

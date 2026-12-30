@@ -96,8 +96,21 @@ float4 PS(P p):SV_TARGET {
 		return a_key;
 	}
 
-	Scene LoadScene(const Job& a_job, const ReadAsset& a_read, const ReadDigest& a_digest)
+	Scene LoadScene(const Job& a_job, const ReadAsset& a_read, const ReadDigest& a_digest, bool a_bounded)
 	{
+		if (a_bounded && a_job.models.size() > 128) {
+			throw std::runtime_error("Too many thumbnail models");
+		}
+		std::size_t remaining = THUMBNAIL_SCENE_LIMIT;
+		const auto account = [&](std::size_t a_bytes) {
+			if (a_bounded) {
+				if (a_bytes > remaining) {
+					throw std::runtime_error("Thumbnail scene exceeds 128 MiB");
+				}
+				remaining -= a_bytes;
+			}
+		};
+		std::size_t textures = 0;
 		Scene scene;
 		hash(scene, RENDERER_VERSION, sizeof(RENDERER_VERSION));
 		scene.kind = a_job.kind;
@@ -114,7 +127,15 @@ float4 PS(P p):SV_TARGET {
 			}
 			auto found = resources.find(a_path);
 			if (found == resources.end()) {
+				if (a_bounded && (a_path.size() > 1024 || resources.size() >= 128 ||
+						(a_prefix == "textures\\" && ++textures > 16))) {
+					throw std::runtime_error("Thumbnail asset count or path limit exceeded");
+				}
 				auto bytes = std::make_shared<const Bytes>(a_read(a_path));
+				if (a_bounded && bytes->size() > (a_prefix == "textures\\" ? THUMBNAIL_ASSET_LIMIT : THUMBNAIL_MODEL_LIMIT)) {
+					throw std::runtime_error("Thumbnail source size limit exceeded");
+				}
+				account(bytes->size());
 				auto value = a_digest ? a_digest(a_path) : AssetDigest(*bytes);
 				found = resources.emplace(a_path, Asset{ std::move(bytes), value }).first;
 			}
@@ -148,6 +169,11 @@ float4 PS(P p):SV_TARGET {
 				if (!verts || verts->empty() || verts->size() > std::numeric_limits<std::uint16_t>::max() || tris.empty()) {
 					continue;
 				}
+				if (a_bounded && scene.surfaces.size() >= 256) {
+					throw std::runtime_error("Too many thumbnail surfaces");
+				}
+				account(verts->size() * sizeof(Vertex));
+				account(tris.size() * 3 * sizeof(std::uint16_t));
 				Surface surface;
 				surface.mannequin = model.mannequin;
 				if (const auto alpha = nif.GetAlphaProperty(shape)) {

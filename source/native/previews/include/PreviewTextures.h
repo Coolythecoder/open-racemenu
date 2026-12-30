@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -28,7 +29,7 @@ namespace openrm
 		void               SetCacheDirectory(std::filesystem::path a_directory);
 		void               Initialize(std::vector<Job> a_jobs, const Settings& a_settings);
 		[[nodiscard]] bool Initialized() const { return thumbnails != nullptr; }
-		void               StartWorker() const;
+		void               StartWorker();
 
 		void SetThumbnailWindow(const std::vector<RE::FormID>& a_ids);
 		void SetPaintWindow(const std::vector<std::string>& a_paths, double a_type);
@@ -49,6 +50,10 @@ namespace openrm
 		// members
 		std::filesystem::path          cacheDirectory;
 		StartupCache*                  thumbnails{ nullptr };
+		std::once_flag                 workerStarted;
+		std::shared_ptr<void>          loadingThread;
+		std::uint64_t                  loadingDeadline{};
+		bool                           thumbnailFemale{};
 		paint::Cache*                  paints{ nullptr };
 		std::unordered_set<RE::FormID> thumbnailWindow;
 		Images                         thumbnailImages;

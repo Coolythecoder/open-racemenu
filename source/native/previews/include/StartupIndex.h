@@ -17,6 +17,7 @@ namespace openrm
 		static constexpr std::size_t DEFAULT_BUDGET = 96 * 1024 * 1024;
 
 		explicit StartupAssets(ReadAsset a_source, std::size_t a_budget = DEFAULT_BUDGET);
+		void          BeginDemandJob();
 		Bytes         Read(const std::string& a_path);
 		std::uint64_t Digest(const std::string& a_path);
 
@@ -33,6 +34,8 @@ namespace openrm
 		std::size_t                                    used{ 0 };
 		std::list<std::string>                         order;
 		std::unordered_map<std::string, Entry>         bytes;
+		bool                                          demand{ false };
+		std::unordered_map<std::string, Bytes>         checked;
 		std::unordered_map<std::string, std::uint64_t> digests;
 	};
 
@@ -45,7 +48,7 @@ namespace openrm
 	class StartupIndex
 	{
 	public:
-		explicit StartupIndex(const std::filesystem::path& a_path);
+		explicit StartupIndex(const std::filesystem::path& a_path, bool a_demand = false);
 		[[nodiscard]] static std::uint64_t Recipe(const Job& a_job);
 		[[nodiscard]] const StartupEntry*  Find(std::uint64_t a_recipe) const;
 		void                               Remember(std::uint64_t a_recipe, StartupEntry a_entry);
@@ -61,6 +64,9 @@ namespace openrm
 		std::filesystem::path                           path;
 		std::unordered_map<std::uint64_t, StartupEntry> entries;
 		std::ofstream                                   output;
+		bool                                            demand{ false };
+		std::size_t                                     indexedAssets{ 0 };
+		std::uintmax_t                                  journalBytes{ 0 };
 		std::size_t                                     unreadable{ 0 };
 		std::string                                     error;
 	};

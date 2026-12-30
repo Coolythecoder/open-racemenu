@@ -3,7 +3,7 @@ class openracemenu.Sculpt
     var menu;var bridge;var active;var brushes;var brush;var meshes;var history;var historyIndex;var limit;
     var size;var loader;var gesture;var secondaryHeld;var meshOffset;var toolSelection;var importParts;var mapping;var matchingMesh;
     var names;var cursor;var controlButton;var livePreview;var editor;var editorListener;var editorToken;var editorTimeout;var propertyDrag;
-    var pointerHeld;var pointerKind;var session;var importName;
+    var pointerHeld;var pointerKind;var session;var importName;var layersEnabled;
     function Sculpt(owner)
     {
         this.menu=owner;this.bridge=owner.bridge;this.active=false;this.meshes=[];this.history=[];this.historyIndex=-1;
@@ -27,6 +27,7 @@ class openracemenu.Sculpt
             this.bridge.nativeCall("SetCurrentBrush",[this.brush]);this.meshes=this.bridge.nativeCall("GetMeshes",[]);
             if(this.meshes==undefined)this.meshes=[];
             this.session=true;
+            this.layersEnabled=this.menu.editorTools.beginLayers();
         }
         this.active=true;this.livePreview=false;
         var token=++this.editorToken;this.editorListener={owner:this,token:token};
@@ -77,6 +78,7 @@ class openracemenu.Sculpt
         this.hide();
         if(!this.session)return;
         this.bridge.nativeCall("ReleaseMorphEditor",[]);this.session=false;this.history=[];this.historyIndex=-1;
+        this.layersEnabled=false;this.menu.editorTools.layerData=undefined;
     }
     function current()
     {
@@ -122,7 +124,7 @@ class openracemenu.Sculpt
         for(var m=0;m<this.meshes.length;m++)parts.push({name:this.meshes[m].name,display:(this.meshes[m].visible?"Show ":"Hide ")+(this.meshes[m].locked?"Lock":"Edit"),mesh:this.meshes[m],action:"mesh"});
         var page=parts.slice(this.meshOffset,this.meshOffset+10);
         page.push({name:"All head parts",display:this.meshes.length,action:"all"});
-        page.push({name:"History",display:(this.historyIndex+1)+" / "+this.history.length,action:"history"});
+        page.push({name:this.layersEnabled?"History and layers":"History",display:(this.historyIndex+1)+" / "+this.history.length,action:"history"});
         page.push({name:"Show all parts",action:"show"});page.push({name:"Wireframe on / off",action:"wire"});
         page.push({name:"Live preview",display:this.livePreview?"On":"Off",action:"preview"});
         openracemenu.Widgets.list(panel,page,0,15,this.menu.focusPanel==1?this.menu.detailOffset:-1,this,"partAction");
@@ -177,7 +179,7 @@ class openracemenu.Sculpt
     // Clear sculpt: CharGen.ClearSculptData on every unlocked mesh.
     function clearUnlocked()
     {
-        if(!this.active)return;var indices=[];
+        if(!this.active||!this.menu.editorTools.canSculpt())return;var indices=[];
         for(var i=0;i<this.meshes.length;i++)if(!this.meshes[i].locked)indices.push(this.meshes[i].meshIndex);
         this.performClear(indices);this.menu.status("Sculpt cleared on "+indices.length+" unlocked parts");
     }
@@ -198,6 +200,9 @@ class openracemenu.Sculpt
     }
     function startGesture(kind,p)
     {
+        if(kind=="Paint"&&this.brush>=2&&!this.menu.editorTools.canSculpt()){
+            this.pointerHeld=false;return false;
+        }
         var hit=this.bridge.nativeCall("Begin"+kind+"Mesh",[p.x,p.y]);
         if(kind=="Paint"&&!hit){
             // A failed pick can still have started native per-mesh stroke state.
@@ -303,13 +308,21 @@ class openracemenu.Sculpt
     }
     function showHistory()
     {
+        this.endGesture();
         var rows=[{name:"Opening state",historyIndex:-1}];
+        if(this.layersEnabled)rows.unshift({name:"Sculpt layers",action:"layers"});
         for(var i=0;i<this.history.length;i++){var a=this.history[i];rows.push({name:(i+1)+". "+this.actionName(a)+" / "+a.part,display:i<=this.historyIndex?"Applied":"Undone",historyIndex:i});}
         this.menu.showList("History",rows,this,"goTo","Select a state to undo or redo up to that point");
     }
-    function goTo(d){this.endGesture();this.historyIndex=this.bridge.nativeCall("GoToAction",[d.historyIndex]);this.menu.editorTools.changed();this.menu.closeDialog();this.render();}
+    function goTo(d)
+    {
+        if(d.action=="layers"){this.menu.editorTools.layers();return;}
+        this.endGesture();this.historyIndex=this.bridge.nativeCall("GoToAction",[d.historyIndex]);
+        this.menu.editorTools.changed();this.menu.closeDialog();this.render();
+    }
     function clearSculpt()
     {
+        if(!this.menu.editorTools.canSculpt())return;
         var rows=[];var indices=[];
         for(var i=0;i<this.meshes.length;i++)if(this.meshes[i].morphable){
             indices.push(this.meshes[i].meshIndex);
@@ -335,7 +348,7 @@ class openracemenu.Sculpt
         this.performExport(name);
     }
     function performExport(name){this.bridge.nativeCall("ExportHead",["Data/SKSE/Plugins/CharGen/"+name]);this.menu.status("Head export requested: "+name+".nif + .dds");}
-    function importHead(){this.menu.presets.chooseFile("Import head","Data/SKSE/Plugins/CharGen",["*.nif"],this,"readHead");}
+    function importHead(){if(this.menu.editorTools.canSculpt())this.menu.presets.chooseFile("Import head","Data/SKSE/Plugins/CharGen",["*.nif"],this,"readHead");}
     function readHead(file)
     {
         this.endGesture();var path=file.path.split("\\").join("/");if(path.substr(0,5).toLowerCase()=="data/")path=path.substr(5);

@@ -1,9 +1,11 @@
 #pragma once
 
 #include "PreviewScene.h"
+#include "StartupIndex.h"
 #include "Thumbnail.h"
 
 #include <chrono>
+#include <condition_variable>
 #include <cstdint>
 #include <filesystem>
 #include <mutex>
@@ -23,6 +25,8 @@ namespace openrm
 		std::size_t reused{ 0 };
 		std::size_t failed{ 0 };
 		std::size_t partial{ 0 };
+		std::size_t sourceReads{ 0 };
+		std::size_t sourceBytes{ 0 };
 		double      totalMs{ 0 };
 		double      indexMs{ 0 };
 		double      loadMs{ 0 };
@@ -35,6 +39,7 @@ namespace openrm
 	class StartupCache
 	{
 	public:
+		using BoundedReader = std::function<Bytes(const std::string&, std::size_t)>;
 		static constexpr std::size_t               MAX_PRIORITY = 60;
 		static constexpr std::chrono::milliseconds PACING{ 1 };
 
@@ -43,12 +48,18 @@ namespace openrm
 		[[nodiscard]] ImageStatus        Status(std::uint32_t a_id, bool a_female = false) const;
 		[[nodiscard]] std::uint64_t      Key(std::uint32_t a_id, bool a_female = false) const;
 		void                             Prioritize(const std::vector<std::uint32_t>& a_ids, bool a_female = false);
+		[[nodiscard]] bool               HasRequests() const;
+		void                             WaitForRequests();
+		// Game worker: one bounded burst. The explicit full pass is for tools.
+		StartupSummary                   RunRequested(const ReadAsset& a_read, bool a_software = false) noexcept;
+		StartupSummary                   RunRequested(const BoundedReader& a_read, bool a_software = false) noexcept;
 		StartupSummary                   Run(const ReadAsset& a_read, bool a_software = false) noexcept;
 		[[nodiscard]] static std::string Describe(const StartupSummary& a_summary);
 
 	private:
 		struct Pass;
 
+		[[nodiscard]] bool                         HasPendingWindow() const;
 		[[nodiscard]] std::optional<std::uint64_t> Resolve(std::uint32_t a_id, bool a_female) const;
 		void                                       Publish(std::uint64_t a_slot, ImageStatus a_status, std::uint64_t a_key = 0);
 		[[nodiscard]] ImageStatus                  StatusOf(std::uint64_t a_slot) const;
@@ -69,6 +80,10 @@ namespace openrm
 		Palette                                          palette;
 		std::vector<Job>                                 jobs;
 		mutable std::mutex                               mutex;
+		std::mutex                                       runner;
+		std::condition_variable                          available;
+		std::unique_ptr<StartupIndex>                    demandIndex;
+		std::unordered_map<std::uint64_t, const Job*>    bySlot;
 		std::unordered_map<std::uint64_t, ImageStatus>   states;
 		std::unordered_map<std::uint64_t, std::uint64_t> keys;
 		std::vector<std::uint64_t>                       priority;

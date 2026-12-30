@@ -56,7 +56,31 @@ namespace openrm::presets
 
 		bool Cancel(std::uint64_t a_serial)
 		{
-			return Post(a_serial, [] {});
+			std::optional<Job> previous;
+			{
+				std::scoped_lock lock(mutex);
+				if (a_serial != serial) {
+					return false;
+				}
+				previous.swap(pending);
+				if (previous && deferDestruction) {
+					retired.push_back(std::move(previous->run));
+				}
+				wakePending = true;
+			}
+			ready.notify_one();
+			return true;
+		}
+
+		// Coalesce housekeeping notifications without replacing real work
+		// or accumulating retired no-op callbacks while a DDS is decoding.
+		void Wake()
+		{
+			{
+				std::scoped_lock lock(mutex);
+				wakePending = true;
+			}
+			ready.notify_one();
 		}
 
 		std::optional<Job> Poll()
@@ -75,11 +99,14 @@ namespace openrm::presets
 			Job                                value{ serial.load(), [] {} };
 			{
 				std::unique_lock lock(mutex);
-				ready.wait(lock, [&] { return pending.has_value() || !retired.empty(); });
+				ready.wait(lock, [&] { return wakePending || pending.has_value() || !retired.empty(); });
+				wakePending = false;
 				released.swap(retired);
 				if (pending) {
 					value = std::move(*pending);
 					pending.reset();
+				} else {
+					value.serial = serial.load();
 				}
 			}
 			return value;
@@ -100,6 +127,7 @@ namespace openrm::presets
 		// members
 		const std::atomic<std::uint64_t>&  serial;
 		bool                               deferDestruction;
+		bool                               wakePending{ false };
 		std::mutex                         mutex;
 		std::condition_variable            ready;
 		std::optional<Job>                 pending;

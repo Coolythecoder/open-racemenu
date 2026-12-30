@@ -140,8 +140,8 @@ class openracemenu.Details
     // Hovered / selected part in the bottom-right status box: "Plugin (Part)".
     function onDetailDescribe(item){this.menu.status(item==undefined?"":item.source+" ("+item.name+")");}
     function onDetailFiltersChanged(){this.menu.bottomHints();}
-    // Pure cache consumer: scrolling/filtering never changes the actor and
-    // never requests a render. The native worker starts once at DataLoaded.
+    // Ask for the visible page only. The worker renders missing thumbnails
+    // without changing the actor.
     function onDetailPage(visible)
     {
         if(this.kind!="part"){this.pageTextures(visible);return;}

@@ -9,6 +9,7 @@ namespace openrm::presets
 
 	void Runtime::SetPrefetchQueue(std::vector<std::string> a_paths)
 	{
+		a_paths.resize(std::min<std::size_t>(a_paths.size(), PREFETCH_QUEUE_LIMIT));
 		prefetchQueue.assign(std::make_move_iterator(a_paths.begin()), std::make_move_iterator(a_paths.end()));
 	}
 

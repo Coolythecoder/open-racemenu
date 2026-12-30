@@ -1,5 +1,6 @@
 #include "PaintPreview.h"
 #include "CacheFile.h"
+#include "PreviewDDS.h"
 #include "TextUtil.h"
 #include "ThumbnailEncoder.h"
 
@@ -15,7 +16,7 @@ namespace openrm::paint
 	{
 		constexpr std::size_t PREVIEW_MIP_SIZE = 512;
 		constexpr std::size_t MAX_SOURCE_SIZE = 16384;
-		constexpr std::size_t MAX_DECODE_SIZE = 8192;
+		constexpr std::size_t MAX_PREVIEW_SIZE = 1024;
 
 		std::uint8_t to_unorm8(float a_value) { return static_cast<std::uint8_t>(std::lround(std::clamp(a_value, 0.0f, 1.0f) * 255.0f)); }
 	}
@@ -24,17 +25,9 @@ namespace openrm::paint
 	{
 		constexpr auto        FLAGS = DirectX::DDS_FLAGS(DirectX::DDS_FLAGS_FORCE_RGB | DirectX::DDS_FLAGS_NO_16BPP | DirectX::DDS_FLAGS_EXPAND_LUMINANCE);
 		DirectX::TexMetadata  metadata{};
-		DirectX::ScratchImage loaded;
 		// check the header before anything is decoded
 		if (a_dds.empty() || FAILED(DirectX::GetMetadataFromDDSMemory(a_dds.data(), a_dds.size(), FLAGS, metadata)) ||
-			metadata.width > MAX_SOURCE_SIZE || metadata.height > MAX_SOURCE_SIZE ||
-			(metadata.mipLevels <= 1 && (metadata.width > MAX_DECODE_SIZE || metadata.height > MAX_DECODE_SIZE))) {
-			return false;
-		}
-		if (FAILED(DirectX::LoadFromDDSMemory(a_dds.data(), a_dds.size(), FLAGS, &metadata, loaded))) {
-			return false;
-		}
-		if (metadata.dimension != DirectX::TEX_DIMENSION_TEXTURE2D || metadata.IsCubemap() || !metadata.width || !metadata.height ||
+			metadata.dimension != DirectX::TEX_DIMENSION_TEXTURE2D || metadata.IsCubemap() || !metadata.width || !metadata.height ||
 			metadata.width > MAX_SOURCE_SIZE || metadata.height > MAX_SOURCE_SIZE) {
 			return false;
 		}
@@ -42,22 +35,17 @@ namespace openrm::paint
 		while (level + 1 < metadata.mipLevels && std::max(metadata.width >> (level + 1), metadata.height >> (level + 1)) >= PREVIEW_MIP_SIZE) {
 			++level;
 		}
-		auto image = loaded.GetImage(level, 0, 0);
-		if (!image) {
+		// Use the original authored mip where available. Bound both the
+		// preview and its later paint buffers even for incomplete mip chains.
+		const auto width = std::max<std::size_t>(1, metadata.width >> level);
+		const auto height = std::max<std::size_t>(1, metadata.height >> level);
+		const auto scale = std::max({ MAX_PREVIEW_SIZE, width, height });
+		DirectX::ScratchImage converted;
+		if (FAILED(DecodePreviewDDS(a_dds, std::max<std::size_t>(1, width * MAX_PREVIEW_SIZE / scale),
+			std::max<std::size_t>(1, height * MAX_PREVIEW_SIZE / scale), converted, nullptr, level))) {
 			return false;
 		}
-		DirectX::ScratchImage converted;
-		if (DirectX::IsCompressed(image->format)) {
-			if (FAILED(DirectX::Decompress(*image, DXGI_FORMAT_R8G8B8A8_UNORM, converted))) {
-				return false;
-			}
-			image = converted.GetImage(0, 0, 0);
-		} else if (image->format != DXGI_FORMAT_R8G8B8A8_UNORM) {
-			if (FAILED(DirectX::Convert(*image, DXGI_FORMAT_R8G8B8A8_UNORM, DirectX::TEX_FILTER_DEFAULT, DirectX::TEX_THRESHOLD_DEFAULT, converted))) {
-				return false;
-			}
-			image = converted.GetImage(0, 0, 0);
-		}
+		const auto* image = converted.GetImage(0, 0, 0);
 		a_out.width = image->width;
 		a_out.height = image->height;
 		a_out.rgba.resize(a_out.width * a_out.height * 4);

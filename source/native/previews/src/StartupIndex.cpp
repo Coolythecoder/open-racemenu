@@ -71,6 +71,8 @@ namespace openrm
 		constexpr std::size_t    MAX_LINE = 1024 * 1024;
 		constexpr std::uintmax_t MAX_FILE = 256ull * 1024 * 1024;
 		constexpr std::size_t    MAX_ASSETS = 1024;
+		constexpr std::uintmax_t DEMAND_FILE = 16ull * 1024 * 1024;
+		constexpr std::size_t    DEMAND_ASSETS = 65536;
 
 		bool valid_asset(const std::string& a_asset)
 		{
@@ -83,8 +85,17 @@ namespace openrm
 	{
 	}
 
+	void StartupAssets::BeginDemandJob()
+	{
+		checked.clear();
+		demand = true;
+	}
+
 	Bytes StartupAssets::Read(const std::string& a_path)
 	{
+		if (auto retained = checked.extract(a_path); !retained.empty()) {
+			return std::move(retained.mapped());
+		}
 		if (const auto found = bytes.find(a_path); found != bytes.end()) {
 			order.splice(order.begin(), order, found->second.position);
 			return found->second.data;
@@ -110,16 +121,23 @@ namespace openrm
 	std::uint64_t StartupAssets::Digest(const std::string& a_path)
 	{
 		if (!digests.contains(a_path)) {
-			Read(a_path);
+			auto data = Read(a_path);
+			// A changed warm dependency may need rendering immediately.
+			// Move, never copy, large reads into this job only.
+			if (demand && data.size() > budget) {
+				checked.emplace(a_path, std::move(data));
+			}
 		}
 		return digests.at(a_path);
 	}
 
-	StartupIndex::StartupIndex(const std::filesystem::path& a_path) :
-		path(a_path)
+	StartupIndex::StartupIndex(const std::filesystem::path& a_path, bool a_demand) :
+		path(a_path), demand(a_demand)
 	{
 		std::error_code size;
-		if (const auto bytes = std::filesystem::file_size(a_path, size); !size && bytes > MAX_FILE) {
+		const auto length = std::filesystem::file_size(a_path, size);
+		journalBytes = size ? 0 : length;
+		if (journalBytes > (demand ? DEMAND_FILE : MAX_FILE)) {
 			unreadable = 1;
 			error = "Index file too large";
 			return;
@@ -146,6 +164,16 @@ namespace openrm
 					continue;
 				}
 				if (std::ranges::all_of(entry.assets, [](const auto& a_item) { return valid_asset(a_item.first); })) {
+					if (demand) {
+						const auto previous = Find(*j.recipe);
+						const auto count = indexedAssets - (previous ? previous->assets.size() : 0) + entry.assets.size();
+						if (count > DEMAND_ASSETS) {
+							++unreadable;
+							error = "Thumbnail index memory limit";
+							return;
+						}
+						indexedAssets = count;
+					}
 					entries[*j.recipe] = std::move(entry);
 				}
 			} catch (const std::exception& e) {
@@ -157,6 +185,7 @@ namespace openrm
 		output.open(a_path, std::ios::app);
 		if (output && interrupted) {
 			output << '\n';
+			journalBytes += 2;
 		}
 	}
 
@@ -183,9 +212,20 @@ namespace openrm
 	void StartupIndex::Remember(std::uint64_t a_recipe, StartupEntry a_entry)
 	{
 		const auto previous = Find(a_recipe);
+		if (demand) {
+			const auto count = indexedAssets - (previous ? previous->assets.size() : 0) + a_entry.assets.size();
+			if (!output.is_open() || count > DEMAND_ASSETS) {
+				return;
+			}
+			indexedAssets = count;
+		}
 		if (!previous || previous->key != a_entry.key || previous->assets != a_entry.assets) {
-			output << Record(a_recipe, a_entry) << '\n';
-			output.flush();
+			const auto line = Record(a_recipe, a_entry);
+			if (!demand || journalBytes + line.size() + 2 <= DEMAND_FILE) {
+				output << line << '\n';
+				output.flush();
+				journalBytes += line.size() + 2;
+			}
 		}
 		entries[a_recipe] = std::move(a_entry);
 	}

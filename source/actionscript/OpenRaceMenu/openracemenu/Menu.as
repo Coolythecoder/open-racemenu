@@ -602,8 +602,12 @@ class openracemenu.Menu
     function editSlider(s){if(s!=undefined&&s.step!=undefined)this.editNumber(s.name,s.value,s.min,s.max,s.step,this,"acceptSlider",s);}
     function adjustSlider(direction)
     {
+        if(this.modal!=undefined){
+            if(this.modal.scope==this.editorTools&&this.modal.method=="chooseAmount")this.editorTools.adjustAmount(direction);
+            return;
+        }
         if(this.mode==3){this.sculpt.adjustProperty(direction);return;}
-        if(this.modal!=undefined||this.mode!=0||this.focusPanel!=0||this.model.isChoice()||this.activeSlider==undefined)return;
+        if(this.mode!=0||this.focusPanel!=0||this.model.isChoice()||this.activeSlider==undefined)return;
         var old=this.activeSlider.value;this.changeSlider(this.activeSlider,this.activeSlider.value+direction*this.activeSlider.step);
         if(this.activeSlider.value!=old)this.sound("UIMenuFocus");
     }
@@ -785,6 +789,7 @@ class openracemenu.Menu
         if(m.kind!="nativeConfirm"||reply.token!=m.token)return;
         this.root.ormConfirmationReply=undefined;this.closeDialog(true);
         if(reply.accepted===true)m.scope[m.method](m.context);
+        else if(m.cancelScope!=undefined&&!this.disposed)m.cancelScope[m.cancelMethod]();
     }
     function acceptDialog()
     {
@@ -817,7 +822,7 @@ class openracemenu.Menu
         this.ui.meshHint._visible=this.mode==3;
         this.ui.meshCursor._visible=this.mode==3&&this.focusPanel==2&&!this.sculpt.livePreview;
         if(this.mode==1||m.scope==this.editorTools)this.bottomHints();
-        if(!accepted&&m.cancelScope!=undefined)m.cancelScope[m.cancelMethod]();
+        if(!accepted&&m.cancelScope!=undefined&&(!this.disposed||m.cancelScope!=this.editorTools))m.cancelScope[m.cancelMethod]();
         if(m.kind=="name"){this.nameEnabled=false;this.nameConfigured=false;if(!accepted)this.bridge.game("ChangeName",[]);}
         if(this.mode==3)this.sculpt.render();this.updateModalAppearance();this.renderModeTabs();if(this.leftList.active())this.leftList.render();
     }

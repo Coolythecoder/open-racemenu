@@ -22,8 +22,22 @@ namespace openrm
 
 	struct StartupCache::Pass
 	{
-		Pass(const std::filesystem::path& a_directory, StartupSummary& a_summary, Clock::time_point a_started, const ReadAsset& a_read, bool a_software) :
-			summary(a_summary), started(a_started), log(a_directory / "startup.log", std::ios::trunc), assets(a_read), index(a_directory / "index.jsonl"), software(a_software)
+		Pass(const std::filesystem::path& a_directory, StartupSummary& a_summary, Clock::time_point a_started, const BoundedReader& a_read,
+			bool a_software, StartupIndex& a_index, bool a_demand = false, bool a_append = false) :
+			summary(a_summary), started(a_started), log(a_directory / "startup.log", a_append ? std::ios::app : std::ios::trunc),
+			assets([this, &a_read](const std::string& a_path) {
+				auto bytes = a_read(a_path, THUMBNAIL_SCENE_LIMIT - jobBytes);
+				++summary.sourceReads;
+				summary.sourceBytes += bytes.size();
+				if (demand && (bytes.size() > THUMBNAIL_ASSET_LIMIT || bytes.size() > THUMBNAIL_SCENE_LIMIT - jobBytes)) {
+					throw std::runtime_error("Thumbnail source budget exceeded");
+				}
+				if (demand) {
+					jobBytes += bytes.size();
+				}
+				return bytes;
+			}, a_demand ? 16u * 1024 * 1024 : StartupAssets::DEFAULT_BUDGET),
+			index(a_index), software(a_software), demand(a_demand)
 		{
 		}
 
@@ -32,10 +46,11 @@ namespace openrm
 		Clock::time_point                             started;
 		std::ofstream                                 log;
 		StartupAssets                                 assets;
-		StartupIndex                                  index;
+		StartupIndex&                                 index;
 		bool                                          software;
+		bool                                          demand;
+		std::size_t                                   jobBytes{ 0 };
 		std::unique_ptr<Renderer>                     renderer;
-		std::unordered_map<std::uint64_t, const Job*> bySlot;
 	};
 
 	StartupCache::StartupCache(std::filesystem::path a_directory, std::uint32_t a_session, std::vector<Job> a_jobs, Palette a_palette) :
@@ -43,6 +58,7 @@ namespace openrm
 	{
 		for (const auto& job : jobs) {
 			states.emplace(JobSlot(job), ImageStatus::kPending);
+			bySlot.emplace(JobSlot(job), &job);
 		}
 	}
 
@@ -66,17 +82,84 @@ namespace openrm
 
 	void StartupCache::Prioritize(const std::vector<std::uint32_t>& a_ids, bool a_female)
 	{
-		std::scoped_lock guard(mutex);
-		priority.clear();
-		for (const auto id : a_ids) {
-			if (const auto slot = Resolve(id, a_female); slot && priority.size() < MAX_PRIORITY) {
-				priority.push_back(*slot);
+		{
+			std::scoped_lock guard(mutex);
+			priority.clear();
+			for (const auto id : a_ids) {
+				if (priority.size() >= MAX_PRIORITY) {
+					break;
+				}
+				if (const auto slot = Resolve(id, a_female); slot && !std::ranges::contains(priority, *slot)) {
+					priority.push_back(*slot);
+				}
 			}
 		}
+		available.notify_one();
+	}
+
+	bool StartupCache::HasPendingWindow() const
+	{
+		return std::ranges::any_of(priority, [&](auto a_slot) { return states.at(a_slot) == ImageStatus::kPending; });
+	}
+
+	bool StartupCache::HasRequests() const
+	{
+		std::scoped_lock guard(mutex);
+		return HasPendingWindow();
+	}
+
+	void StartupCache::WaitForRequests()
+	{
+		std::unique_lock guard(mutex);
+		available.wait(guard, [this] { return HasPendingWindow(); });
+	}
+
+	StartupSummary StartupCache::RunRequested(const ReadAsset& a_read, bool a_software) noexcept
+	{
+		return RunRequested([&](const std::string& a_path, std::size_t) { return a_read(a_path); }, a_software);
+	}
+
+	StartupSummary StartupCache::RunRequested(const BoundedReader& a_read, bool a_software) noexcept
+	{
+		std::scoped_lock single(runner);
+		StartupSummary summary;
+		if (!HasRequests()) {
+			return summary;
+		}
+		const auto started = Clock::now();
+		try {
+			// Retain only bounded index metadata between bursts. The source
+			// LRU, private D3D device and renderer die when the window is idle.
+			const bool append = demandIndex != nullptr;
+			if (!append) {
+				std::filesystem::create_directories(directory / "objects");
+				demandIndex = std::make_unique<StartupIndex>(directory / "index.jsonl", true);
+				summary.indexMs = elapsed_ms(started);
+			}
+			Pass pass(directory, summary, started, a_read, a_software, *demandIndex, true, append);
+			if (!append) {
+				pass.log << std::format("On-demand head-part thumbnails: {} catalog images; indexed in {:.1f} ms\n", jobs.size(), summary.indexMs);
+				if (pass.index.Unreadable()) {
+					pass.log << std::format("Index: {} unreadable entries ({})\n", pass.index.Unreadable(), pass.index.Error());
+				}
+			}
+			DrainPriority(pass);
+			summary.totalMs = elapsed_ms(started);
+			pass.log << std::format("Requested={} / {} ready={} reused={} failed={} source reads={} bytes={} elapsed={:.1f} ms\n",
+				summary.jobs, jobs.size(), summary.reused + summary.rendered, summary.reused, summary.failed,
+				summary.sourceReads, summary.sourceBytes, summary.totalMs);
+			// No catalog scan or pruning here. Other windows' images remain valid.
+		} catch (const std::exception& e) {
+			Abort(summary, e.what());
+		} catch (...) {
+			Abort(summary, "unknown error");
+		}
+		return summary;
 	}
 
 	StartupSummary StartupCache::Run(const ReadAsset& a_read, bool a_software) noexcept
 	{
+		std::scoped_lock single(runner);
 		const auto     started = Clock::now();
 		StartupSummary summary;
 		summary.jobs = jobs.size();
@@ -96,10 +179,10 @@ namespace openrm
 		};
 		try {
 			std::filesystem::create_directories(directory / "objects");
-			Pass pass(directory, summary, started, a_read, a_software);
-			for (const auto& job : jobs) {
-				pass.bySlot.emplace(JobSlot(job), &job);
-			}
+			demandIndex.reset();
+			StartupIndex index(directory / "index.jsonl");
+			const BoundedReader tool = [&](const std::string& a_path, std::size_t) { return a_read(a_path); };
+			Pass pass(directory, summary, started, tool, a_software, index);
 			LogCatalog(pass);
 			if (pass.index.Unreadable()) {
 				pass.log << std::format("Index: {} unreadable entries skipped ({})\n", pass.index.Unreadable(), pass.index.Error());
@@ -204,7 +287,7 @@ namespace openrm
 		const auto checked = Clock::now();
 		bool       hit = false;
 		try {
-			if (const auto entry = a_pass.index.Find(Recipe(a_job)); entry && cache::Valid(ObjectPath(entry->key))) {
+			if (const auto entry = a_pass.index.Find(Recipe(a_job)); entry && (!a_pass.demand || entry->assets.size() <= 128) && cache::Valid(ObjectPath(entry->key))) {
 				hit = std::ranges::all_of(entry->assets, [&](const auto& a_item) { return a_pass.assets.Digest(a_item.first) == a_item.second; });
 				if (hit) {
 					++a_pass.summary.reused;
@@ -220,6 +303,10 @@ namespace openrm
 
 	void StartupCache::Prepare(Pass& a_pass, const Job& a_job)
 	{
+		a_pass.jobBytes = 0;
+		if (a_pass.demand) {
+			a_pass.assets.BeginDemandJob();
+		}
 		if (TryWarm(a_pass, a_job)) {
 			LogProgress(a_pass);
 			return;
@@ -236,7 +323,7 @@ namespace openrm
 					entry.assets[a_path] = a_pass.assets.Digest(a_path);
 					return bytes;
 				},
-				[&](const std::string& a_path) { return a_pass.assets.Digest(a_path); });
+				[&](const std::string& a_path) { return a_pass.assets.Digest(a_path); }, a_pass.demand);
 			summary.loadMs += elapsed_ms(loading);
 			if (!scene.missing.empty()) {
 				++summary.partial;
@@ -280,17 +367,26 @@ namespace openrm
 
 	void StartupCache::DrainPriority(Pass& a_pass)
 	{
-		while (true) {
+		std::unordered_set<std::uint32_t> parts;
+		while (!a_pass.demand || a_pass.summary.jobs < MAX_PRIORITY) {
 			const Job* next = nullptr;
 			{
 				std::scoped_lock guard(mutex);
 				const auto       found = std::ranges::find_if(priority, [&](std::uint64_t a_slot) { return states.at(a_slot) == ImageStatus::kPending; });
 				if (found != priority.end()) {
-					next = a_pass.bySlot.at(*found);
+					next = bySlot.at(*found);
 				}
 			}
 			if (!next) {
 				return;
+			}
+			if (a_pass.demand) {
+				++a_pass.summary.jobs;
+				parts.insert(next->formID);
+				a_pass.summary.parts = parts.size();
+				if (next->variant != Variant::kOnly) {
+					++a_pass.summary.variants;
+				}
 			}
 			Prepare(a_pass, *next);
 		}

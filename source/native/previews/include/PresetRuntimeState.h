@@ -24,7 +24,6 @@
 #include <mutex>
 #include <optional>
 #include <string>
-#include <unordered_map>
 #include <vector>
 
 namespace openrm::presets
@@ -94,6 +93,7 @@ namespace openrm::presets
 		std::optional<std::uint32_t>   hairColor;
 		std::optional<std::uint32_t>   skinTone;
 		std::shared_ptr<PrefetchLease> prefetch;
+		GeneratedFiles::Lease          tintFile;
 	};
 
 	struct FrameResult
@@ -125,13 +125,6 @@ namespace openrm::presets
 		std::string             url;
 	};
 
-	struct MaterialTexture
-	{
-		ComPtr<ID3D11ShaderResourceView> view;
-		std::size_t                      bytes{ 0 };
-		std::uint64_t                    used{ 0 };
-	};
-
 	struct CachedPreview
 	{
 		std::unique_ptr<SculptPreview> scene;
@@ -147,7 +140,7 @@ namespace openrm::presets
 		[[nodiscard]] static Runtime* GetSingleton();
 
 		void Initialize(ReadAsset a_reader);
-		void Reset(bool a_clearCache);
+		void Reset(bool a_refresh);
 		void PrepareForLoad();
 		void ReleaseScene();
 
@@ -159,18 +152,15 @@ namespace openrm::presets
 		void                        SetView(double a_token, const SculptView& a_camera);
 		[[nodiscard]] std::uint64_t Serial() const { return serial.load(); }
 
-		static constexpr std::uint32_t PREFETCH_QUEUE_LIMIT = 8;
+		static constexpr std::uint32_t PREFETCH_QUEUE_LIMIT = budget::PREFETCH_PATHS;
 		void                           SetPrefetchQueue(std::vector<std::string> a_paths);
 		void                           KickPrefetch();
 
 	private:
-		static constexpr std::size_t SCENE_CACHE_ENTRIES = 8;
-		static constexpr std::size_t MATERIAL_TEXTURE_BYTES = 256ull * 1024 * 1024;
-		static constexpr std::size_t SCENE_CACHE_BYTES = 512ull * 1024 * 1024;
-
 		Runtime() = default;
 
-		std::uint64_t CancelAll(bool a_clearCache);
+		std::uint64_t CancelAll();
+		void          ClearActor(std::uint64_t a_sequence);
 
 		template <class F>
 		void                                                             OnEngine(RenderRequest a_request, const char* a_stage, F a_operation);
@@ -217,6 +207,7 @@ namespace openrm::presets
 		std::string           session;
 
 		PreviewActor*                      previewActor{ new PreviewActor };
+		GeneratedFiles::Lease              actorTint;
 		std::optional<PreparedDescription> prepared;
 		std::unique_ptr<ActorCapture>      captureState;
 		std::uint64_t                      captureSerial{ 0 };
@@ -229,14 +220,12 @@ namespace openrm::presets
 		std::chrono::steady_clock::time_point lastUserActivity;
 
 		TintRenderer                                     tintRenderer;
-		SceneCache<CachedPreview>                        scenes{ SCENE_CACHE_ENTRIES, SCENE_CACHE_BYTES };
+		SceneCache<CachedPreview>                        scenes{ budget::SCENES, budget::SCENE_BYTES };
 		std::shared_ptr<CachedPreview>                   activeScene;
 		std::uint64_t                                    activeSerial{ 0 };
 		std::uint64_t                                    workerEpoch{ 0 };
 		std::unique_ptr<GeneratedFiles>                  files;
-		std::unordered_map<std::string, MaterialTexture> materialTextures;
-		std::size_t                                      materialBytes{ 0 };
-		std::uint64_t                                    materialClock{ 0 };
+		MaterialCache<ComPtr<ID3D11ShaderResourceView>> materialTextures;
 	};
 
 	template <class F>

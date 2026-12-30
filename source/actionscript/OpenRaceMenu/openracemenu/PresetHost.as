@@ -2,7 +2,7 @@
 // Presets.loadFile; hover/context callbacks use the independent native actor.
 class openracemenu.PresetHost
 {
-    var menu;var bridge;var loader;var listener;var view;var clip;var token;var timeout;var poll;var contextToken;var imageToken;var deadline;var entries;var details;var prefetchKey;
+    var menu;var bridge;var loader;var listener;var view;var clip;var token;var timeout;var poll;var contextToken;var imageToken;var deadline;var entries;var details;
     function PresetHost(owner){this.menu=owner;this.bridge=owner.bridge;this.token=0;this.entries=[];}
     function api(name,args){var plugin=this.bridge.api.plugins.OpenRaceMenuPreviews;if(typeof plugin[name]!="function")return false;plugin[name].apply(plugin,args);return true;}
     function open()
@@ -109,24 +109,9 @@ class openracemenu.PresetHost
             this.imageToken=undefined;root.ormPresetImageReply=undefined;
             if(reply.error!="")this.view.failed(reply.token,reply.error);else this.view.image(reply.token,reply.url,reply.warning);
         }
-        this.prefetch();
         if((this.contextToken!=undefined||this.imageToken!=undefined)&&getTimer()>this.deadline){
             this.api("ClosePresetPreview",[]);this.view.failed(this.view.generation,"Preview timed out. Refresh to try again.");this.contextToken=this.imageToken=undefined;
         }
-    }
-    // While no preview is requested, ask the plugin to build the presets around the
-    // shown one (or the first visible ones) into its scene cache. It starts only after
-    // the user has been idle briefly; any hover or click takes priority.
-    function prefetch()
-    {
-        var v=this.view;if(v==undefined||!v.ready||this.contextToken!=undefined||this.imageToken!=undefined)return;
-        var rows=v.rows;var at=-1;
-        if(v.target!=undefined)for(var i=0;i<rows.length;i++)if(rows[i].path==v.target.path){at=i;break;}
-        var order=at<0?[v.offset,v.offset+1,v.offset+2,v.offset+3]:[at+1,at-1,at+2,at+3];
-        var paths=[];
-        for(var k=0;k<order.length;k++){var e=rows[order[k]];if(e!=undefined&&!e.directory&&String(e.path).substr(-6).toLowerCase()==".jslot")paths.push(e.path);}
-        var key=paths.join("|");if(key==this.prefetchKey)return;
-        this.prefetchKey=key;this.api("PrefetchPresetPreviews",[paths]);
     }
     function onPresetApply(entry,context){
         if(!this.onPresetInteractive())return;
@@ -140,7 +125,7 @@ class openracemenu.PresetHost
         this.menu.confirm("Load preset?",entry.name+"\n"+context.label+"\n\nReplaces your appearance, race and sex.",this.menu.presets.application,"begin",request);
     }
     function onPresetRefresh(){
-        this.api("RefreshPresetPreviews",[]);this.contextToken=this.imageToken=undefined;this.prefetchKey=undefined;
+        this.api("RefreshPresetPreviews",[]);this.contextToken=this.imageToken=undefined;
         this.menu.root.ormPresetContextReply=undefined;this.menu.root.ormPresetImageReply=undefined;
         ++this.view.generation;this.view.clearImage();this.view.target=undefined;this.view.message("Select a preset to preview");this.clip.startIndex(this);
     }
@@ -160,7 +145,7 @@ class openracemenu.PresetHost
     function close()
     {
         ++this.token;clearInterval(this.timeout);clearInterval(this.poll);this.timeout=this.poll=undefined;
-        this.contextToken=this.imageToken=undefined;this.prefetchKey=undefined;
+        this.contextToken=this.imageToken=undefined;
         this.menu.root.ormPresetContextReply=undefined;this.menu.root.ormPresetImageReply=undefined;
         this.menu.root.ormPresetViewError=undefined;
         if(this.clip!=undefined)this.clip.stopIndex();if(this.view!=undefined)this.view.dispose();

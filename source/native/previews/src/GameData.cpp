@@ -3,6 +3,8 @@
 #include "ResourceStream.h"
 #include "TextUtil.h"
 
+#include <stdexcept>
+
 namespace openrm::game
 {
 	namespace
@@ -72,7 +74,7 @@ namespace openrm::game
 		return {};
 	}
 
-	Bytes LoadAsset(const std::string& a_path)
+	static Bytes read_asset(const std::string& a_path, std::uint64_t a_limit, std::uint64_t a_remaining = MAX_ASSET_BYTES)
 	{
 		// CommonLib's wrapper releases the stream twice
 		static REL::Relocation<ResourceStream::Open>  open{ REL::ID(71014) };
@@ -83,8 +85,11 @@ namespace openrm::game
 			return {};
 		}
 		const auto size = stream->totalSize;
-		if (size == 0 || size > MAX_ASSET_BYTES) {
+		if (size == 0 || size > a_limit) {
 			return {};
+		}
+		if (size > a_remaining) {
+			throw std::runtime_error("Thumbnail source budget exceeded");
 		}
 		Bytes         bytes(size);
 		std::uint64_t done = 0;
@@ -97,6 +102,15 @@ namespace openrm::game
 			done += got;
 		}
 		return bytes;
+	}
+
+	Bytes LoadAsset(const std::string& a_path) { return read_asset(a_path, MAX_ASSET_BYTES); }
+
+	Bytes LoadThumbnailAsset(const std::string& a_path, std::size_t a_remaining)
+	{
+		// Skip oversized sources before allocation. LoadScene can still
+		// draw the shape with the default material if a diffuse is absent.
+		return read_asset(a_path, text::istarts_with(a_path, "textures\\") ? THUMBNAIL_ASSET_LIMIT : THUMBNAIL_MODEL_LIMIT, a_remaining);
 	}
 
 	std::vector<Job> GetHeadPartCatalog()

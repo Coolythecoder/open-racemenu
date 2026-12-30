@@ -18,6 +18,21 @@
 
 namespace openrm::presets
 {
+	// A selected scene remains usable even if it exceeds the retention
+	// budget. These bounds apply to reuse across selections, not to Apply.
+	namespace budget
+	{
+		inline constexpr std::size_t   MIB = 1024 * 1024;
+		inline constexpr std::size_t   SCENES = 2;
+		inline constexpr std::size_t   SCENE_BYTES = 96 * MIB;
+		inline constexpr std::size_t   MATERIALS = 64;
+		inline constexpr std::size_t   MATERIAL_BYTES = 48 * MIB;
+		inline constexpr std::size_t   MASK_BYTES = 32 * MIB;
+		// A prefetch miss builds a full actor and writes a tint DDS. Only
+		// explicit selections and debounced hovered rows should do that.
+		inline constexpr std::uint32_t PREFETCH_PATHS = 0;
+	}
+
 	[[nodiscard]] inline std::string PresetIdentity(std::string_view a_path, std::string_view a_content)
 	{
 		auto path = openrm::text::to_lower(a_path);
@@ -134,5 +149,32 @@ namespace openrm::presets
 		std::size_t      bytes{ 0 };
 		std::size_t      maxEntries;
 		std::size_t      maxBytes;
+	};
+
+	template <class View>
+	class MaterialCache
+	{
+	public:
+		[[nodiscard]] View Find(const std::string& a_key)
+		{
+			const auto hit = cache.Find(a_key);
+			return hit ? *hit : View{};
+		}
+
+		void Put(const std::string& a_key, const View& a_view, std::size_t a_bytes)
+		{
+			// Missing or unmeasurable resources must not become permanent
+			// negative entries or evict a previously usable texture.
+			if (a_view && a_bytes && a_bytes <= budget::MATERIAL_BYTES) {
+				cache.Put(a_key, std::make_shared<View>(a_view), a_bytes);
+			}
+		}
+
+		void                      Clear() { cache.Clear(); }
+		[[nodiscard]] std::size_t Size() const { return cache.Size(); }
+		[[nodiscard]] std::size_t Bytes() const { return cache.Bytes(); }
+
+	private:
+		SceneCache<View> cache{ budget::MATERIALS, budget::MATERIAL_BYTES };
 	};
 }

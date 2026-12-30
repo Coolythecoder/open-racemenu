@@ -16,7 +16,20 @@ Install the combined Open Source RaceMenu installer for your game. Disable
 standalone UI packages and original RaceMenu. The UI-only build is an input
 to that installer. Keep one interface provider and one set of DLLs.
 
-## Preset tools and history in 1.4
+## Preview memory in 1.5
+
+The preset browser waits for a preview request. Browsing filenames no longer
+prepares neighboring actors or their temporary tint files. The first preview
+of a new choice may take longer. Closing the browser releases its scene,
+material and tint caches when pending work finishes.
+
+Head-part thumbnails are checked as you browse. The first visit to a page
+may show placeholders while images load. Keep your existing thumbnail cache.
+Large DDS files without a suitable mip level are processed in strips to
+reduce peak memory during preview generation. The game still uses your
+original meshes and textures.
+
+## Preset tools and history
 
 With the matching backend, highlight a preset and choose **Tools** or press
 **I**. On a controller, open **List options** and select **Tools and details**.
@@ -36,6 +49,57 @@ If a 3D preview fails, the highlighted file can still be inspected.
   finish. Changes made just before a crash may be missing. If a compatible
   recovery exists, choose **Recover unfinished edits** or **Discard recovery**
   and confirm. Confirm the character before recovering edits.
+
+### Saved looks and Sculpt projects in 1.5
+
+With the 1.5 backend, you can keep looks and editable Sculpt projects on
+disk between sessions. Both lists show files for your current race and sex.
+These files have their own formats, separate from presets and game saves.
+
+- **History → Compare A / B** lets you save either filled slot with
+  **Save A as...** or **Save B as...**. To bring a look back, choose
+  **Saved looks**, pick its name and choose A or B. Confirm before replacing
+  a filled slot. Loading into a slot leaves your character unchanged.
+  Select the highlighted **Show A** or **Show B** to apply it with Undo.
+- **Sculpt → History and layers → Sculpt layers → Save project as...**
+  saves the editable stack, masks, part visibility and locks. **Open project**
+  requires a matching head. Confirming replaces the current Sculpt edits,
+  masks and layers and clears stroke undo. Save work you want to keep first.
+
+Type a filename of 1–48 characters without an extension, or accept the
+suggested name with **Enter** or the controller's **A** button. **Escape**
+or **B** cancels. Overwriting an existing file requires confirmation.
+If another race or sex already uses the suggested name, start the save
+again for a new suggestion. The backend stores files under
+`Data/SKSE/Plugins/CharGen/OpenRaceMenu/` in `Looks` (`.ormlook`) and
+`Projects` (`.ormsculpt`).
+
+### Editing controls in 1.5 and later
+
+The matching 1.5 backend enables these controls. A 1.4 backend retains
+its original selection and history commands.
+
+- **Choose parts to load → Preset strength** starts at 100%. Use left or
+  right to adjust, then **Use this amount**, or choose a fixed percentage.
+  Back cancels a pending adjustment. At 1–99%, select native face, eye,
+  nose or lip sliders, compatible Sculpt offsets, or body weight and owned
+  morphs. The remaining groups and cosmetic repair are hidden. Return to
+  100% to restore those choices. Review the groups and percentage before
+  applying. Full **Apply preset** ignores this control.
+- **History → Compare A / B** stores two looks for the current editor
+  session. Store A, make edits, then store B. **Show A** or **Show B**
+  applies that appearance and returns to Sliders. Undo restores the previous
+  appearance. Replacing a slot asks for confirmation. Closing the editor or
+  changing race or sex clears both slots. Controller users can also open
+  **Compare A / B** through the preset list options.
+- **Sculpt → History and layers → Sculpt layers** manages up to eight
+  layers above the starting shape. Add a layer or choose an existing one.
+  Select a visible layer at 100% opacity to sculpt, clear or import. Adjust
+  opacity from 0–100% to blend the result, or hide a layer to compare.
+  Changing layers resets the stroke history. The layer stack lasts for the
+  current Sculpt session. Returning to Sliders keeps the combined shape.
+  Game saves and presets contain that shape without the editable layers.
+  In 1.5, save a project before leaving Sculpt to keep the layers.
 
 ## Paints and skin textures
 
@@ -71,9 +135,9 @@ The archive is `build/release/OpenRaceMenu-UI-1.0.1-backend.zip`. The original u
 `package_mod` target builds a separate desktop companion for the original RaceMenu.
 Use `package_ui` with OpenRaceMenuBackend.
 
-Run `node tests/editor-tools.js` with Node.js 18 or newer to exercise the
-menu actions and timer ordering against a simulated native bridge. This
-check does not render the Flash movies or start Skyrim.
+Run `node tests/editor-tools.js` and `node tests/preset-browsing.js` with
+Node.js 18 or newer. The tests simulate the native bridge and check editor
+actions, timer ordering and preview requests without starting Skyrim.
 
 ## License
 

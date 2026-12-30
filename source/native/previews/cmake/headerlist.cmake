@@ -33,6 +33,7 @@ set(headers ${headers}
 	include/PresetSurface.h
 	include/PresetTexture.h
 	include/PresetTint.h
+	include/PreviewDDS.h
 	include/PreviewFormRegistration.h
 	include/PreviewScene.h
 	include/PreviewTextures.h

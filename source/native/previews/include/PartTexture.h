@@ -3,7 +3,7 @@
 #include "PreviewScene.h"
 
 #include <DDSTextureLoader.h>
-#include <DirectXTex.h>
+#include "PreviewDDS.h"
 #include <algorithm>
 #include <wrl/client.h>
 
@@ -11,8 +11,6 @@ namespace openrm
 {
 	inline constexpr std::size_t PART_TEXTURE_MAX_SIZE = 2048;
 	inline constexpr std::size_t PART_TEXTURE_MAX_SOURCE = 16384;
-	// without mips the whole top level is decoded, 8192² RGBA is 256 MB
-	inline constexpr std::size_t PART_TEXTURE_MAX_DECODE = 8192;
 
 	[[nodiscard]] inline HRESULT LoadPartTexture(ID3D11Device* a_device, const Bytes& a_bytes, ID3D11ShaderResourceView** a_output)
 	{
@@ -46,36 +44,13 @@ namespace openrm
 				*a_output = nullptr;
 			}
 		}
-		constexpr auto        FLAGS = DirectX::DDS_FLAGS(DirectX::DDS_FLAGS_FORCE_RGB | DirectX::DDS_FLAGS_NO_16BPP |
-														 DirectX::DDS_FLAGS_EXPAND_LUMINANCE | DirectX::DDS_FLAGS_IGNORE_MIPS);
-		DirectX::ScratchImage decoded;
-		DirectX::ScratchImage decompressed;
+		// No usable mip. Decode only a few block rows at a time.
+		const auto largest = std::max({ PART_TEXTURE_MAX_SIZE, metadata.width, metadata.height });
+		const auto width = std::max<std::size_t>(1, metadata.width * PART_TEXTURE_MAX_SIZE / largest);
+		const auto height = std::max<std::size_t>(1, metadata.height * PART_TEXTURE_MAX_SIZE / largest);
 		DirectX::ScratchImage resized;
-		if (metadata.width > PART_TEXTURE_MAX_DECODE || metadata.height > PART_TEXTURE_MAX_DECODE) {
-			return E_INVALIDARG;
-		}
-		result = DirectX::LoadFromDDSMemory(a_bytes.data(), a_bytes.size(), FLAGS, &metadata, decoded);
-		if (FAILED(result)) {
-			return result;
-		}
-		auto image = decoded.GetImage(0, 0, 0);
-		if (metadata.width > PART_TEXTURE_MAX_SIZE || metadata.height > PART_TEXTURE_MAX_SIZE) {
-			if (DirectX::IsCompressed(image->format)) {
-				result = DirectX::Decompress(*image, DXGI_FORMAT_R8G8B8A8_UNORM, decompressed);
-				if (FAILED(result)) {
-					return result;
-				}
-				image = decompressed.GetImage(0, 0, 0);
-			}
-			const auto largest = std::max(image->width, image->height);
-			result = DirectX::Resize(*image, std::max<std::size_t>(1, image->width * PART_TEXTURE_MAX_SIZE / largest),
-				std::max<std::size_t>(1, image->height * PART_TEXTURE_MAX_SIZE / largest),
-				DirectX::TEX_FILTER_FLAGS(DirectX::TEX_FILTER_LINEAR | DirectX::TEX_FILTER_FORCE_NON_WIC), resized);
-			if (FAILED(result)) {
-				return result;
-			}
-			return DirectX::CreateShaderResourceView(a_device, resized.GetImages(), resized.GetImageCount(), resized.GetMetadata(), a_output);
-		}
-		return DirectX::CreateShaderResourceView(a_device, decoded.GetImages(), decoded.GetImageCount(), metadata, a_output);
+		result = DecodePreviewDDS(a_bytes, width, height, resized);
+		if (FAILED(result)) return result;
+		return DirectX::CreateShaderResourceView(a_device, resized.GetImages(), resized.GetImageCount(), resized.GetMetadata(), a_output);
 	}
 }

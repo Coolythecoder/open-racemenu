@@ -21,18 +21,6 @@ namespace openrm::presets
 		// never join from DllMain
 		std::thread([this] {
 			SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
-			try {
-				files = std::make_unique<GeneratedFiles>(dataDirectory / "textures/interface/openrm/cache/presets");
-				files->CleanPreviousSessions();
-				DirectX::ScratchImage blank;
-				openrm::cdx::Checked(blank.Initialize2D(DXGI_FORMAT_R8G8B8A8_UNORM, PREVIEW_WIDTH, PREVIEW_HEIGHT, 1, 1), "Create preview display seed");
-				std::memset(blank.GetPixels(), 0, blank.GetPixelsSize());
-				const auto path = dataDirectory / PresetTexturePath(session + "-0");
-				std::filesystem::create_directories(path.parent_path());
-				openrm::cdx::Checked(DirectX::SaveToDDSFile(blank.GetImages(), blank.GetImageCount(), blank.GetMetadata(), DirectX::DDS_FLAGS_NONE, path.c_str()), "Write preview display seed");
-			} catch (const std::exception& e) {
-				SKSE::log::error("Preview display initialization: {}", e.what());
-			}
 			for (;;) {
 				auto job = background.Wait();
 				SyncWorkerEpoch();
@@ -46,6 +34,7 @@ namespace openrm::presets
 				} catch (...) {
 					SKSE::log::error("Preset background preparation: unknown error");
 				}
+				job.run = {};
 				SyncWorkerEpoch();
 			}
 		}).detach();
@@ -53,6 +42,9 @@ namespace openrm::presets
 
 	void Runtime::SyncWorkerEpoch()
 	{
+		if (files) {
+			files->Collect();
+		}
 		const auto epoch = cacheEpoch.load();
 		if (epoch == workerEpoch) {
 			return;
@@ -60,16 +52,15 @@ namespace openrm::presets
 		activeScene.reset();
 		scenes.Clear();
 		tintRenderer.Clear();
-		materialTextures.clear();
-		materialBytes = 0;
-		if (files) {
-			files->Clear();
-		}
+		materialTextures.Clear();
 		workerEpoch = epoch;
 	}
 
 	void Runtime::PrepareScene(RenderRequest a_request, Document a_document, std::chrono::steady_clock::time_point a_posted)
 	{
+		if (a_request.serial != serial) {
+			return;
+		}
 		SKSE::log::debug("Preset preview {}: worker started after {:.0f} ms", a_request.serial, ms_since(a_posted));
 		if (auto cached = scenes.Find(a_request.key)) {
 			if (a_request.prefetch) {
@@ -83,9 +74,33 @@ namespace openrm::presets
 			Ready(std::move(a_request));
 			return;
 		}
+		// The previous raster remains in the display texture. A large scene
+		// that could not enter the LRU need not outlive its last view.
+		if (!a_request.prefetch && activeSerial != a_request.serial) {
+			activeScene.reset();
+		}
 		try {
+			// Browsing names or reading metadata never needs the display DDS.
+			// Create it once, only on a runtime that can render a 3D preview.
+			if (!files) {
+				auto generated = std::make_unique<GeneratedFiles>(dataDirectory / "textures/interface/openrm/cache/presets");
+				generated->CleanPreviousSessions();
+				DirectX::ScratchImage blank;
+				openrm::cdx::Checked(blank.Initialize2D(DXGI_FORMAT_R8G8B8A8_UNORM, PREVIEW_WIDTH, PREVIEW_HEIGHT, 1, 1), "Create preview display seed");
+				std::memset(blank.GetPixels(), 0, blank.GetPixelsSize());
+				const auto path = dataDirectory / PresetTexturePath(session + "-0");
+				std::filesystem::create_directories(path.parent_path());
+				openrm::cdx::Checked(DirectX::SaveToDDSFile(blank.GetImages(), blank.GetImageCount(), blank.GetMetadata(), DirectX::DDS_FLAGS_NONE, path.c_str()), "Write preview display seed");
+				files = std::move(generated);
+			}
+			if (a_request.serial != serial) {
+				return;
+			}
 			a_request.name = session + "-" + std::to_string(a_request.serial);
-			files->Remember(a_request.name);
+			a_request.tintFile = files->Remember(a_request.name);
+			if (!a_request.tintFile) {
+				throw std::runtime_error("Preview tint workspace unavailable");
+			}
 			const auto               tint = PresetTexturePath(a_request.name, true);
 			std::vector<std::string> missing;
 			const auto               current = [this, sequence = a_request.serial] { return sequence == serial; };
@@ -119,9 +134,8 @@ namespace openrm::presets
 		const auto key = openrm::text::to_lower(a_path);
 		const bool generated = key.contains("\\openrm\\cache\\");
 		if (!generated) {
-			if (auto found = materialTextures.find(key); found != materialTextures.end()) {
-				found->second.used = ++materialClock;
-				return found->second.view;
+			if (auto found = materialTextures.Find(key)) {
+				return found;
 			}
 		}
 		ComPtr<ID3D11ShaderResourceView> view;
@@ -130,36 +144,38 @@ namespace openrm::presets
 			SKSE::log::warn("Preset texture not loaded: {}", a_path);
 			view.Reset();
 		}
-		if (!generated) {
+		if (!generated && view) {
 			StoreMaterialTexture(key, view);
 		}
 		return view;
 	}
 
-	// least recently used out once over budget
+	// Measure actual mip pitches, including block-compressed levels smaller
+	// than a block. An unmeasurable texture can still render this one scene.
 	void Runtime::StoreMaterialTexture(const std::string& a_key, const ComPtr<ID3D11ShaderResourceView>& a_view)
 	{
+		ComPtr<ID3D11Resource> resource;
+		a_view->GetResource(&resource);
+		ComPtr<ID3D11Texture2D> texture;
+		if (!resource || FAILED(resource.As(&texture))) {
+			return;
+		}
+		D3D11_TEXTURE2D_DESC desc{};
+		texture->GetDesc(&desc);
+		if (desc.ArraySize != 1 || desc.SampleDesc.Count != 1 || desc.MipLevels > D3D11_REQ_MIP_LEVELS) {
+			return;
+		}
 		std::size_t bytes = 0;
-		if (a_view) {
-			ComPtr<ID3D11Resource> resource;
-			a_view->GetResource(&resource);
-			ComPtr<ID3D11Texture2D> texture;
-			if (SUCCEEDED(resource.As(&texture))) {
-				D3D11_TEXTURE2D_DESC desc{};
-				texture->GetDesc(&desc);
-				bytes = static_cast<std::size_t>(desc.Width) * desc.Height * DirectX::BitsPerPixel(desc.Format) / 8;
-				if (desc.MipLevels > 1) {
-					bytes += bytes / 3;
-				}
+		for (UINT mip = 0; mip < desc.MipLevels; ++mip) {
+			std::size_t row = 0;
+			std::size_t slice = 0;
+			if (FAILED(DirectX::ComputePitch(desc.Format, std::max(1u, desc.Width >> mip), std::max(1u, desc.Height >> mip), row, slice)) ||
+			    !slice || slice > budget::MATERIAL_BYTES - bytes) {
+				return;
 			}
+			bytes += slice;
 		}
-		materialBytes += bytes;
-		materialTextures[a_key] = MaterialTexture{ a_view, bytes, ++materialClock };
-		while (materialBytes > MATERIAL_TEXTURE_BYTES && materialTextures.size() > 1) {
-			auto oldest = std::ranges::min_element(materialTextures, {}, [](const auto& a_entry) { return a_entry.second.used; });
-			materialBytes -= oldest->second.bytes;
-			materialTextures.erase(oldest);
-		}
+		materialTextures.Put(a_key, a_view, bytes);
 	}
 
 	void Runtime::BuildScene(RenderRequest a_request, std::vector<PresetMeshSnapshot> a_snapshots, ComPtr<ID3D11Device> a_device)
@@ -178,14 +194,18 @@ namespace openrm::presets
 					return;
 				}
 				meshes.push_back(std::move(snapshot).Decode(load));
+				snapshot = {};  // discard packed geometry as each mesh is decoded
 			}
 			if (a_device->GetCreationFlags() & D3D11_CREATE_DEVICE_SINGLETHREADED) {
 				throw std::runtime_error("Preview requires a multithreaded D3D device");
 			}
 			auto value = std::make_shared<CachedPreview>();
+			if (a_request.serial != serial) {
+				return;
+			}
 			value->warning = a_request.warning;
 			value->scene = std::make_unique<SculptPreview>(a_device.Get(), meshes);
-			if (workerEpoch != cacheEpoch) {
+			if (a_request.serial != serial || workerEpoch != cacheEpoch) {
 				return;
 			}
 			scenes.Put(a_request.key, value, value->scene->RetainedMemory());

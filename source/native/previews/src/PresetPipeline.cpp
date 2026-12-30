@@ -48,6 +48,9 @@ namespace openrm::presets
 
 	void Runtime::Ready(RenderRequest a_request)
 	{
+		// A rendered scene owns its textures. The frame and display queues
+		// never reopen the source file. The actor has its own lease.
+		a_request.tintFile.reset();
 		if (a_request.prefetch) {
 			return;
 		}
@@ -190,7 +193,23 @@ namespace openrm::presets
 			if (auto texture = LoadGeneratedTexture(request.name, true); !texture) {
 				request.error = std::move(texture.error());
 			} else {
-				previewActor->Load(request.presetPath, tint, request.context, request.error);
+				// Keep the old and new files alive during the transition. A
+				// failed load can leave either appearance on the private actor.
+				try {
+					if (previewActor->Load(request.presetPath, tint, request.context, request.error)) {
+						actorTint = request.tintFile;
+					} else {
+						previewActor->ClearAppearance();
+						actorTint.reset();
+						if (request.error.empty()) {
+							request.error = "Could not prepare preset appearance";
+						}
+					}
+				} catch (...) {
+					previewActor->ClearAppearance();
+					actorTint.reset();
+					throw;
+				}
 			}
 			if (!request.error.empty()) {
 				Ready(std::move(request));
